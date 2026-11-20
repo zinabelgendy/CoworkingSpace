@@ -1,0 +1,6 @@
+@CoWorkingSpace.Api_HostAddress = http://localhost:5199
+
+GET {{CoWorkingSpace.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
