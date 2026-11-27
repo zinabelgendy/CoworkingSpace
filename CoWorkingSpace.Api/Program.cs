@@ -1,3 +1,4 @@
+using CoWorkingSpace.Api.Common;
 using CoWorkingSpace.Api.Data;
 using CoWorkingSpace.Api.Domain.Entities;
 using CoWorkingSpace.Api.Features.Services;
@@ -40,6 +41,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddSingleton(_ => LocationCatalog.Load(
+    Path.Combine(builder.Environment.ContentRootPath, "Data", "location-catalog.json")));
+builder.Services.AddCoWorkingServices();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi(options =>
 {
@@ -55,9 +59,25 @@ builder.Services.AddOpenApi(options =>
                 BearerFormat = "JWT"
             }
         };
+
+        // this is the missing part: apply the scheme to the operations
+        doc.Security =
+        [
+            new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference("Bearer", doc)] = []
+            }
+        ];
         return Task.CompletedTask;
     });
 });
+
+
+builder.Services.AddCors(o => o.AddPolicy("Frontend", p => p
+    .WithOrigins("http://localhost:3000", "https://his-app.example.com")   // his real URLs
+    .AllowAnyHeader().AllowAnyMethod()));
+
+
 
 var app = builder.Build();
 
@@ -75,6 +95,7 @@ if (app.Environment.IsDevelopment()) {
 }
 
 app.UseHttpsRedirection();
+app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

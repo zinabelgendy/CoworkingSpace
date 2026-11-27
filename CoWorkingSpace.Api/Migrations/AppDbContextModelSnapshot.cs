@@ -457,7 +457,7 @@ namespace CoWorkingSpace.Api.Migrations
 
                     b.Property<string>("PinHash")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<int>("Role")
                         .HasColumnType("int");
@@ -469,6 +469,10 @@ namespace CoWorkingSpace.Api.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "PinHash")
+                        .IsUnique()
+                        .HasFilter("[PinHash] <> ''");
 
                     b.ToTable("Staff");
                 });
@@ -565,13 +569,11 @@ namespace CoWorkingSpace.Api.Migrations
                     b.Property<string>("Area")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<string>("City")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                    b.Property<int?>("CityId")
+                        .HasColumnType("int");
 
-                    b.Property<string>("Country")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                    b.Property<int?>("CountryId")
+                        .HasColumnType("int");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -579,6 +581,9 @@ namespace CoWorkingSpace.Api.Migrations
                     b.Property<string>("Currency")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("EveryDaySameHours")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -601,6 +606,9 @@ namespace CoWorkingSpace.Api.Migrations
 
                     b.Property<bool>("SetupCompleted")
                         .HasColumnType("bit");
+
+                    b.Property<int?>("StateId")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 

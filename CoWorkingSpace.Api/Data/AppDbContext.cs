@@ -29,6 +29,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     {
         base.OnModelCreating(b);
 
+        b.Entity<Staff>().HasIndex(s => new { s.WorkspaceId, s.PinHash })
+            .IsUnique().HasFilter("[PinHash] <> ''");
+
         // avoids SQL Server "multiple cascade paths" errors
         foreach (var fk in b.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
             fk.DeleteBehavior = DeleteBehavior.Restrict;

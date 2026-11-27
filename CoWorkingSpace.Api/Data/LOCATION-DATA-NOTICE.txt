@@ -1,0 +1,5 @@
+The bundled location-catalog.json is derived from the Countries States Cities Database:
+https://github.com/Dr5hn/countries-states-cities-database
+Source revision: 9de04d85bdb305522141e2a139c86b3fdf1a51d5 (November 25, 2026).
+
+The catalog contains country, state/region, and city identifiers and names for offline dropdowns. Country Arabic names are taken from the source database translations. City Arabic labels are included for Arab League countries; Egyptian labels and common city exonyms are curated, while remaining labels are Arabic-script transliterations of the source names. The source database and this derived catalog are provided under the Open Database License (ODbL) 1.0. See ODbL-1.0.txt for the license text.
