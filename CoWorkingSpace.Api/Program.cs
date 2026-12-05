@@ -1,6 +1,7 @@
 using CoWorkingSpace.Api.Common;
 using CoWorkingSpace.Api.Data;
 using CoWorkingSpace.Api.Domain.Entities;
+using CoWorkingSpace.Api.Features.Interfaces;
 using CoWorkingSpace.Api.Features.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -22,9 +23,11 @@ builder.Services.AddIdentityCore<ApplicationUser>(o =>
     o.Password.RequireUppercase = false;
     o.Password.RequireNonAlphanumeric = false;
     o.User.RequireUniqueEmail = true;
+    o.SignIn.RequireConfirmedEmail = true;
 })
     .AddRoles<IdentityRole>()
-    .AddEntityFrameworkStores<AppDbContext>();
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddDefaultTokenProviders();
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(o => o.TokenValidationParameters = new TokenValidationParameters
@@ -41,6 +44,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
+builder.Services.AddScoped<IAccountEmailService, AccountEmailService>();
 builder.Services.AddSingleton(_ => LocationCatalog.Load(
     Path.Combine(builder.Environment.ContentRootPath, "Data", "location-catalog.json")));
 builder.Services.AddCoWorkingServices();

@@ -8,4 +8,5 @@ public class Space : BaseEntity
     public SpaceKind Kind { get; set; }
     public int Capacity { get; set; }
     public decimal PricePerHour { get; set; }
+    public List<VirtualService> VirtualServices { get; set; } = [];
 }

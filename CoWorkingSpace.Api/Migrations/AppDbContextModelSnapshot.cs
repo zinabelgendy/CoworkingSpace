@@ -477,6 +477,37 @@ namespace CoWorkingSpace.Api.Migrations
                     b.ToTable("Staff");
                 });
 
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.VirtualService", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("KindId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SpaceId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Unit")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SpaceId");
+
+                    b.ToTable("VirtualServices");
+                });
+
             modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.Visit", b =>
                 {
                     b.Property<int>("Id")
@@ -836,6 +867,17 @@ namespace CoWorkingSpace.Api.Migrations
                     b.Navigation("Staff");
                 });
 
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.VirtualService", b =>
+                {
+                    b.HasOne("CoWorkingSpace.Api.Domain.Entities.Space", "Space")
+                        .WithMany("VirtualServices")
+                        .HasForeignKey("SpaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Space");
+                });
+
             modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.Visit", b =>
                 {
                     b.HasOne("CoWorkingSpace.Api.Domain.Entities.Booking", "Booking")
@@ -938,6 +980,11 @@ namespace CoWorkingSpace.Api.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.Space", b =>
+                {
+                    b.Navigation("VirtualServices");
                 });
 
             modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.Workspace", b =>

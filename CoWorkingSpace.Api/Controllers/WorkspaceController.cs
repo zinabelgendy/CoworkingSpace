@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using static CoWorkingSpace.Api.Domain.Enum;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 using CoWorkingSpace.Api.Features.Dto;
 using CoWorkingSpace.Api.Features.Services;
 
@@ -13,13 +14,20 @@ namespace CoWorkingSpace.Api.Controllers;
 [ApiController]
 [Route("api/workspace")]
 [Authorize(Roles = "Owner")]
-public class WorkspaceController(AppDbContext db, LocationCatalog locationCatalog) : ControllerBase
+public class WorkspaceController(
+    AppDbContext db,
+    LocationCatalog locationCatalog,
+    UserManager<ApplicationUser> users) : ControllerBase
 {
     string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
     [HttpPost]   // "Almost there" screen
     public async Task<IActionResult> Create(CreateWorkspaceRequest req)
     {
+        var owner = await users.FindByIdAsync(UserId);
+        if (owner is null || !owner.EmailConfirmed)
+            return StatusCode(StatusCodes.Status403Forbidden, "Confirm your email before creating a workspace.");
+
         if (await db.Workspaces.AnyAsync(w => w.OwnerUserId == UserId))
             return Conflict("Workspace already exists.");
 
@@ -71,6 +79,10 @@ public class WorkspaceController(AppDbContext db, LocationCatalog locationCatalo
     [HttpPut]    // wizard step 1 and Settings → Workspace
     public async Task<IActionResult> Update(UpdateWorkspaceRequest req)
     {
+        var owner = await users.FindByIdAsync(UserId);
+        if (owner is null || !owner.EmailConfirmed)
+            return StatusCode(StatusCodes.Status403Forbidden, "Confirm your email before updating a workspace.");
+
         var ws = await db.Workspaces.Include(w => w.OpeningHours)
             .FirstOrDefaultAsync(w => w.OwnerUserId == UserId);
         if (ws is null) return NotFound();

@@ -12,6 +12,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Space> Spaces => Set<Space>();
+    public DbSet<VirtualService> VirtualServices => Set<VirtualService>();
     public DbSet<Plan> Plans => Set<Plan>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<Booking> Bookings => Set<Booking>();
