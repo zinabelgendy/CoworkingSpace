@@ -1,30 +1,57 @@
-﻿using CoWorkingSpace.Api.Domain.Entities;
+﻿using System.Text.Json;
+using CoWorkingSpace.Api.Domain.Entities;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CoWorkingSpace.Api.Data;
 
 public class AppDbContext(DbContextOptions<AppDbContext> options)
     : IdentityDbContext<ApplicationUser>(options)
 {
+    // Workspace setup
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<Staff> Staff => Set<Staff>();
     public DbSet<Device> Devices => Set<Device>();
-    public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Space> Spaces => Set<Space>();
     public DbSet<VirtualService> VirtualServices => Set<VirtualService>();
     public DbSet<Plan> Plans => Set<Plan>();
-    public DbSet<Membership> Memberships => Set<Membership>();
-    public DbSet<Booking> Bookings => Set<Booking>();
-    public DbSet<Shift> Shifts => Set<Shift>();
-    public DbSet<Visit> Visits => Set<Visit>();
-    public DbSet<Product> Products => Set<Product>();
-    public DbSet<VisitItem> VisitItems => Set<VisitItem>();
-    public DbSet<Payment> Payments => Set<Payment>();
-    public DbSet<DrawerEntry> DrawerEntries => Set<DrawerEntry>();
     public DbSet<OpeningHour> OpeningHours => Set<OpeningHour>();
+
+    // Day-to-day data the app syncs (ids made by the app)
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<Visit> Visits => Set<Visit>();
+    public DbSet<Booking> Bookings => Set<Booking>();
+    public DbSet<WorkspaceTask> Tasks => Set<WorkspaceTask>();
+    public DbSet<Product> Products => Set<Product>();
+    public DbSet<MoneyEntry> MoneyEntries => Set<MoneyEntry>();
+    public DbSet<Bill> Bills => Set<Bill>();
+    public DbSet<CustomerQuestion> Questions => Set<CustomerQuestion>();
+    public DbSet<QuestionResponse> QuestionResponses => Set<QuestionResponse>();
+    public DbSet<Shift> Shifts => Set<Shift>();
+    public DbSet<WorkspaceSettings> WorkspaceSettings => Set<WorkspaceSettings>();
+    public DbSet<WorkspaceSetup> WorkspaceSetups => Set<WorkspaceSetup>();
+
+    // Logins
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder b)
-        => b.Properties<decimal>().HavePrecision(18, 2);
+    {
+        b.Properties<decimal>().HavePrecision(18, 2);
+
+        // App enums are stored by name ("longTerm" → "LongTerm"), so reordering
+        // them never changes the meaning of saved rows.
+        b.Properties<SpaceType>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<BookingKind>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<BookingStatus>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<TaskRepeat>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<MoneyEntryKind>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<BillFrequency>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<QuestionType>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<QuestionTiming>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<LinkEvery>().HaveConversion<string>().HaveMaxLength(20);
+    }
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -37,6 +64,115 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         foreach (var fk in b.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
             fk.DeleteBehavior = DeleteBehavior.Restrict;
 
-        b.Entity<Customer>().HasIndex(c => new { c.WorkspaceId, c.Phone }).IsUnique();
+        // ---- Synced records -------------------------------------------------
+        // References between records (visit → customer …) are plain indexed
+        // columns, not foreign keys: the app works offline and may send a
+        // visit before the customer it points to, or keep a visit after its
+        // customer is deleted. A foreign key would reject those and block the
+        // app's queue of unsent changes.
+        Record<Customer>(b, e =>
+        {
+            e.HasIndex(c => new { c.WorkspaceId, c.Phone });
+            e.HasIndex(c => new { c.WorkspaceId, c.Name });
+        });
+        Record<Visit>(b, e =>
+        {
+            e.HasIndex(v => new { v.WorkspaceId, v.CheckedInAt });
+            e.HasIndex(v => new { v.WorkspaceId, v.CustomerId });
+            e.HasIndex(v => new { v.WorkspaceId, v.SpaceName });
+            e.Property(v => v.Guests).AsJson();
+            e.Property(v => v.Items).AsJson();
+            e.Property(v => v.Moves).AsJson();
+        });
+        Record<Booking>(b, e =>
+        {
+            e.HasIndex(x => new { x.WorkspaceId, x.StartsAt });
+            e.HasIndex(x => new { x.WorkspaceId, x.CustomerId });
+            e.HasIndex(x => new { x.WorkspaceId, x.SpaceName });
+            e.Property(x => x.Weekdays).AsJson();
+            e.Property(x => x.Guests).AsJson();
+            e.Property(x => x.SkippedDays).AsJson();
+            e.Property(x => x.Dates).AsJson();
+        });
+        Record<WorkspaceTask>(b, e => e.HasIndex(t => new { t.WorkspaceId, t.DueAt }));
+        Record<Product>(b, e => e.HasIndex(p => new { p.WorkspaceId, p.Name }));
+        Record<MoneyEntry>(b, e =>
+        {
+            e.HasIndex(m => new { m.WorkspaceId, m.OccurredAt });
+            e.HasIndex(m => new { m.WorkspaceId, m.BillId });
+            e.HasIndex(m => new { m.WorkspaceId, m.ShiftId });
+        });
+        Record<Bill>(b, e => e.HasIndex(x => new { x.WorkspaceId, x.DueAt }));
+        Record<CustomerQuestion>(b, e => e.Property(q => q.Options).AsJson());
+        Record<QuestionResponse>(b, e => e.HasIndex(r => new { r.WorkspaceId, r.QuestionId }));
+        Record<Shift>(b, e => e.HasIndex(s => new { s.WorkspaceId, s.StartedAt }));
+
+        b.Entity<WorkspaceSettings>(e =>
+        {
+            e.HasKey(s => s.WorkspaceId);
+            e.HasOne<Workspace>().WithOne().HasForeignKey<WorkspaceSettings>(s => s.WorkspaceId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.Property(s => s.InvoiceHidden).AsJson();
+        });
+
+        b.Entity<WorkspaceSetup>(e =>
+        {
+            e.HasKey(s => s.WorkspaceId);
+            e.HasOne<Workspace>().WithOne().HasForeignKey<WorkspaceSetup>(s => s.WorkspaceId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.Property(s => s.Document).HasColumnType("nvarchar(max)");
+        });
+
+        b.Entity<UserSession>(e =>
+        {
+            e.Property(s => s.UserId).HasMaxLength(450);
+            e.Property(s => s.DeviceId).HasMaxLength(64);
+            e.Property(s => s.UserAgent).HasMaxLength(256);
+            e.HasIndex(s => s.UserId);
+            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(s => s.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
     }
+
+    static void Record<T>(ModelBuilder b, Action<EntityTypeBuilder<T>> configure)
+        where T : WorkspaceRecord
+    {
+        b.Entity<T>(e =>
+        {
+            e.HasKey(r => new { r.WorkspaceId, r.Id });
+            e.Property(r => r.Id).HasMaxLength(64);
+            e.HasOne<Workspace>().WithMany().HasForeignKey(r => r.WorkspaceId)
+                .OnDelete(DeleteBehavior.Cascade);
+            // [Precision] on a property wins over the 2-decimal default (money
+            // keeps 4 decimals so split payments add up exactly).
+            foreach (var p in typeof(T).GetProperties())
+                if (p.GetCustomAttributes(typeof(PrecisionAttribute), true).FirstOrDefault()
+                    is PrecisionAttribute precision)
+                    e.Property(p.Name).HasPrecision(precision.Precision, precision.Scale ?? 0);
+            configure(e);
+        });
+    }
+}
+
+/// <summary>Stores a small list as one JSON column.</summary>
+public static class JsonColumn
+{
+    static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+
+    public static string Write<T>(List<T> value) => JsonSerializer.Serialize(value, Options);
+
+    public static List<T> Read<T>(string? json) =>
+        string.IsNullOrEmpty(json) ? [] : JsonSerializer.Deserialize<List<T>>(json, Options) ?? [];
+
+    public static PropertyBuilder<List<T>> AsJson<T>(this PropertyBuilder<List<T>> property) =>
+        property
+            .HasConversion(
+                v => Write(v),
+                s => Read<T>(s),
+                new ValueComparer<List<T>>(
+                    (a, c) => Write(a ?? new List<T>()) == Write(c ?? new List<T>()),
+                    v => Write(v).GetHashCode(),
+                    v => Read<T>(Write(v))))
+            .HasColumnType("nvarchar(max)")
+            .IsRequired();
 }

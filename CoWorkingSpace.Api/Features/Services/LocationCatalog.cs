@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -12,9 +13,22 @@ public sealed class LocationCatalog
     private readonly Dictionary<int, HashSet<int>> _cityIdsByState;
     private readonly HashSet<int> _stateIds;
     private readonly Dictionary<int, int> _countryByState;
+    private readonly Dictionary<int, string> _currencyByCountry = [];
 
     private LocationCatalog(List<CatalogCountry> countries)
     {
+        // The catalog has no currencies, so match each country's English name
+        // to .NET's region data (ISO 4217 code). Unmatched countries get none.
+        var currencyByName = CultureInfo.GetCultures(CultureTypes.SpecificCultures)
+            .Select(TryGetRegion)
+            .OfType<RegionInfo>()
+            .GroupBy(region => region.EnglishName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().ISOCurrencySymbol, StringComparer.OrdinalIgnoreCase);
+        foreach (var country in countries)
+            if (currencyByName.TryGetValue(country.Name, out var currency))
+                _currencyByCountry[country.Id] = currency;
+        _currencyByCountry[EgyptCountryId] = "EGP";
+
         var countryIds = new HashSet<int>();
         _statesByCountry = [];
         _citiesByState = [];
@@ -84,6 +98,15 @@ public sealed class LocationCatalog
 
     public bool TryGetCountryId(int stateId, out int countryId) =>
         _countryByState.TryGetValue(stateId, out countryId);
+
+    public bool TryGetCurrency(int countryId, out string currency) =>
+        _currencyByCountry.TryGetValue(countryId, out currency!);
+
+    private static RegionInfo? TryGetRegion(CultureInfo culture)
+    {
+        try { return new RegionInfo(culture.Name); }
+        catch (ArgumentException) { return null; }
+    }
 
     private static bool TryGet(
         IReadOnlyDictionary<int, IReadOnlyList<LocationOption>> source,

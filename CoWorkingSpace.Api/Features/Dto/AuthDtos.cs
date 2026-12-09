@@ -1,8 +1,19 @@
-﻿namespace CoWorkingSpace.Api.Features.Dto
+namespace CoWorkingSpace.Api.Features.Dto
 {
     public record RegisterRequest(string Email, string Password);
     public record LoginRequest(string Email, string Password);
     public record EmailRequest(string Email);
     public record ResetPasswordRequest(string Email, string Token, string NewPassword);
-    public record AuthResponse(string Token);
+    public record GoogleLoginRequest(string IdToken);
+
+    /// <summary>
+    /// Login result. The browser app uses the HttpOnly cookie set with this
+    /// answer and ignores Token; other clients can send Token as a Bearer header.
+    /// </summary>
+    public record AuthResponse(string Token, string Email, DateTimeOffset ExpiresAt);
+
+    /// <summary>IsNewAccount: the account was created by this sign-in (go to workspace setup).</summary>
+    public record GoogleAuthResponse(string Token, string Email, DateTimeOffset ExpiresAt, bool IsNewAccount);
+
+    public record MeResponse(string Email, IEnumerable<string> Roles, DateTimeOffset? ExpiresAt);
 }

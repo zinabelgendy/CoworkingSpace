@@ -4,8 +4,13 @@ using CoWorkingSpace.Api.Domain.Entities;
 using CoWorkingSpace.Api.Features.Dto;
 using CoWorkingSpace.Api.Features.Interfaces;
 using CoWorkingSpace.Api.Features.Services;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using CoWorkingSpace.Api.Common;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace CoWorkingSpace.Api.Controllers;
@@ -14,17 +19,36 @@ namespace CoWorkingSpace.Api.Controllers;
 [Route("api/auth")]
 public class AuthController(
     UserManager<ApplicationUser> users,
-    TokenService tokens,
+    AuthSessions sessions,
     IAccountEmailService accountEmailService,
+    AuthAbuseGuard abuseGuard,
     ILogger<AuthController> logger) : ControllerBase
 {
+    /// <summary>Random id the app keeps per device (X-Device-Id header).</summary>
+    string? DeviceId =>
+        Request.Headers["X-Device-Id"].ToString() is { Length: > 0 and <= 64 } id ? id : null;
+
+    string ClientIp => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    IActionResult TooManyRequests(string message, TimeSpan retryAfter)
+    {
+        Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+        return StatusCode(StatusCodes.Status429TooManyRequests, message);
+    }
+
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimits.AuthEmail)]
     public async Task<IActionResult> Register(RegisterRequest req)
     {
+        var refusal = abuseGuard.CheckRegistration(DeviceId, ClientIp, req.Email);
+        if (refusal is not null)
+            return StatusCode(StatusCodes.Status403Forbidden, refusal);
+
         var user = new ApplicationUser { UserName = req.Email, Email = req.Email };
         var result = await users.CreateAsync(user, req.Password);
         if (!result.Succeeded)
             return BadRequest(result.Errors.Select(e => e.Description));
+        abuseGuard.RecordRegistration(DeviceId, ClientIp, req.Email);
 
         var roleResult = await users.AddToRoleAsync(user, "Owner");
         if (!roleResult.Succeeded)
@@ -69,6 +93,7 @@ public class AuthController(
     }
 
     [HttpPost("resend-confirmation")]
+    [EnableRateLimiting(RateLimits.AuthEmail)]
     public async Task<IActionResult> ResendConfirmation(EmailRequest req)
     {
         var user = await users.FindByEmailAsync(req.Email);
@@ -90,6 +115,7 @@ public class AuthController(
     }
 
     [HttpPost("forgot-password")]
+    [EnableRateLimiting(RateLimits.AuthEmail)]
     public async Task<IActionResult> ForgotPassword(EmailRequest req)
     {
         var user = await users.FindByEmailAsync(req.Email);
@@ -111,6 +137,7 @@ public class AuthController(
     }
 
     [HttpPost("reset-password")]
+    [EnableRateLimiting(RateLimits.AuthLogin)]
     public async Task<IActionResult> ResetPassword(ResetPasswordRequest req)
     {
         var user = await users.FindByEmailAsync(req.Email);
@@ -131,21 +158,187 @@ public class AuthController(
         if (!result.Succeeded)
             return BadRequest(result.Errors.Select(error => error.Description));
 
+        // A new password ends every login, in case the old one was stolen.
+        await sessions.RevokeAllAsync(user.Id);
+
         return Ok(new { message = "Password reset successfully. You can now log in." });
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting(RateLimits.AuthLogin)]
     public async Task<IActionResult> Login(LoginRequest req)
     {
+        // Wrong logins for several different emails: this device/IP waits 10 minutes.
+        if (abuseGuard.LoginBlockedFor(DeviceId, ClientIp) is { } wait)
+            return TooManyRequests(
+                "Too many sign-in attempts with different emails. Try again in 10 minutes.", wait);
+
         var user = await users.FindByEmailAsync(req.Email);
-        if (user is null || !await users.CheckPasswordAsync(user, req.Password))
-            return Unauthorized("Wrong email or password.");
+        if (user is null)
+            return await FailedLogin(req.Email);
+
+        // 5 wrong passwords in a row lock this account for 5 minutes (see Program.cs).
+        if (await users.IsLockedOutAsync(user))
+        {
+            var end = await users.GetLockoutEndDateAsync(user) ?? DateTimeOffset.UtcNow;
+            return TooManyRequests("Too many wrong attempts. Try again in a few minutes.",
+                end - DateTimeOffset.UtcNow);
+        }
+
+        if (!await users.CheckPasswordAsync(user, req.Password))
+        {
+            await users.AccessFailedAsync(user);
+            return await FailedLogin(req.Email);
+        }
+        await users.ResetAccessFailedCountAsync(user);
+
         if (!user.EmailConfirmed)
             return Unauthorized("Confirm your email before logging in.");
 
-        return Ok(new AuthResponse(tokens.Create(user, await users.GetRolesAsync(user))));
+        var (token, expires) = await SignInAsync(user);
+        return Ok(new AuthResponse(token, user.Email!, expires));
     }
 
+    /// <summary>
+    /// Sign up or log in with Google. The app sends the ID token from
+    /// "Sign in with Google"; Google has already verified the email, so the
+    /// account needs no confirmation email.
+    /// </summary>
+    [HttpPost("google")]
+    [EnableRateLimiting(RateLimits.AuthLogin)]
+    public async Task<IActionResult> Google(GoogleLoginRequest req, [FromServices] GoogleTokenValidator google)
+    {
+        if (!google.IsConfigured)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                "Google sign-in is not set up on the server yet.");
 
+        if (abuseGuard.LoginBlockedFor(DeviceId, ClientIp) is { } wait)
+            return TooManyRequests(
+                "Too many sign-in attempts with different emails. Try again in 10 minutes.", wait);
+
+        var identity = await google.ValidateAsync(req.IdToken);
+        if (identity is null)
+            return Unauthorized("Google sign-in failed. Please try again.");
+        if (!identity.EmailVerified)
+            return Unauthorized("Your Google account email is not verified.");
+
+        const string provider = "Google";
+        var user = await users.FindByLoginAsync(provider, identity.Subject)
+                   ?? await users.FindByEmailAsync(identity.Email);
+        var isNew = false;
+
+        if (user is null)
+        {
+            var refusal = abuseGuard.CheckRegistration(DeviceId, ClientIp, identity.Email);
+            if (refusal is not null)
+                return StatusCode(StatusCodes.Status403Forbidden, refusal);
+
+            user = new ApplicationUser
+            {
+                UserName = identity.Email,
+                Email = identity.Email,
+                EmailConfirmed = true,
+            };
+            var created = await users.CreateAsync(user);
+            if (!created.Succeeded)
+                return BadRequest(created.Errors.Select(e => e.Description));
+            abuseGuard.RecordRegistration(DeviceId, ClientIp, identity.Email);
+
+            var role = await users.AddToRoleAsync(user, "Owner");
+            if (!role.Succeeded)
+                return BadRequest(role.Errors.Select(e => e.Description));
+            isNew = true;
+        }
+        else
+        {
+            if (await users.IsLockedOutAsync(user))
+            {
+                var end = await users.GetLockoutEndDateAsync(user) ?? DateTimeOffset.UtcNow;
+                return TooManyRequests("Too many wrong attempts. Try again in a few minutes.",
+                    end - DateTimeOffset.UtcNow);
+            }
+
+            if (!user.EmailConfirmed)
+            {
+                // Someone may have signed up with this email and a password
+                // without owning it. Google proves the real owner, so that
+                // unconfirmed password must not keep working.
+                if (await users.HasPasswordAsync(user))
+                    await users.RemovePasswordAsync(user);
+                user.EmailConfirmed = true;
+                await users.UpdateAsync(user);
+            }
+        }
+
+        var logins = await users.GetLoginsAsync(user);
+        if (!logins.Any(l => l.LoginProvider == provider))
+        {
+            var linked = await users.AddLoginAsync(user,
+                new UserLoginInfo(provider, identity.Subject, provider));
+            if (!linked.Succeeded)
+                return BadRequest(linked.Errors.Select(e => e.Description));
+        }
+
+        var (token, expires) = await SignInAsync(user);
+        return Ok(new GoogleAuthResponse(token, user.Email!, expires, isNew));
+    }
+
+    async Task<IActionResult> FailedLogin(string email)
+    {
+        // Same answer for unknown emails and wrong passwords.
+        await Task.Delay(Random.Shared.Next(150, 350));
+        if (abuseGuard.RecordFailedLogin(DeviceId, ClientIp, email) is { } block)
+            return TooManyRequests(
+                "Too many sign-in attempts with different emails. Try again in 10 minutes.", block);
+        return Unauthorized("Wrong email or password.");
+    }
+
+    /// <summary>Starts a server session and sets the HttpOnly login cookie.</summary>
+    async Task<(string Token, DateTimeOffset ExpiresAt)> SignInAsync(ApplicationUser user)
+    {
+        var (token, expires) = await sessions.StartAsync(user, await users.GetRolesAsync(user),
+            DeviceId, Request.Headers.UserAgent.ToString());
+        sessions.WriteCookie(HttpContext, token, expires);
+        return (token, expires);
+    }
+
+    /// <summary>Who is logged in (the app calls this on start to check the cookie).</summary>
+    [HttpGet("me")]
+    [Authorize]
+    public ActionResult<MeResponse> Me()
+    {
+        var exp = long.TryParse(User.FindFirstValue("exp"), out var seconds)
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+            : (DateTimeOffset?)null;
+        return new MeResponse(
+            User.FindFirstValue(ClaimTypes.Email) ?? "",
+            User.FindAll(ClaimTypes.Role).Select(c => c.Value),
+            exp);
+    }
+
+    /// <summary>Ends this login on the server and removes the cookie.</summary>
+    [HttpPost("logout")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Logout()
+    {
+        var result = await HttpContext.AuthenticateAsync();
+        if (result.Succeeded &&
+            Guid.TryParse(result.Principal.FindFirstValue(AuthSessions.SessionClaim), out var id))
+            await sessions.RevokeAsync(id);
+        sessions.DeleteCookie(HttpContext);
+        return NoContent();
+    }
+
+    /// <summary>Ends every login of this owner, on all devices.</summary>
+    [HttpPost("logout-everywhere")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> LogoutEverywhere()
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId is not null) await sessions.RevokeAllAsync(userId);
+        sessions.DeleteCookie(HttpContext);
+        return NoContent();
+    }
 }
 

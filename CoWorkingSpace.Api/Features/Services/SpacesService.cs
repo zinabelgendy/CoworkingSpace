@@ -4,12 +4,15 @@ using CoWorkingSpace.Api.Domain.Entities;
 using CoWorkingSpace.Api.Features.Dto;
 using CoWorkingSpace.Api.Features.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using System.Text.RegularExpressions;
 using static CoWorkingSpace.Api.Domain.Enum;
 
 namespace CoWorkingSpace.Api.Features.Services;
 
 public class SpacesService(AppDbContext db, ICurrentWorkspace ws) : ISpacesService
 {
+    const string ComputerPrefix = "Computer ";
+
     public async Task<List<SpaceDto>> ListAsync()
     {
         var id = await ws.IdAsync();
@@ -25,17 +28,28 @@ public class SpacesService(AppDbContext db, ICurrentWorkspace ws) : ISpacesServi
     public async Task<Result> AddAsync(List<SpaceDto> items)
     {
         var id = await ws.IdAsync();
+        // Rows left blank in the setup form are skipped on purpose.
         var valid = items.Where(i => !string.IsNullOrWhiteSpace(i.Name)).ToList();
-
-        if (valid.Any(i => i.Kind != SpaceKind.VirtualOffice && i.Capacity < 1))
-            return Result.Fail(ErrorKind.Validation, "Capacity must be at least 1 for physical spaces.");
+        if (valid.Count == 0)
+            return Result.Fail(ErrorKind.Validation, "Add at least one space with a name.");
 
         foreach (var item in valid)
         {
-            var validationError = ValidateVirtualServices(item);
+            var validationError = ValidateSpace(item);
             if (validationError is not null)
                 return Result.Fail(ErrorKind.Validation, validationError);
         }
+
+        var names = valid.Select(i => i.Name.Trim()).ToList();
+        var repeated = names.GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(g => g.Count() > 1);
+        if (repeated is not null)
+            return Result.Fail(ErrorKind.Validation, $"The name \"{repeated.Key}\" is used more than once.");
+
+        var taken = await ExistingNamesAsync(id);
+        var clash = names.FirstOrDefault(taken.Contains);
+        if (clash is not null)
+            return Result.Fail(ErrorKind.Conflict, $"There is already a space named \"{clash}\".");
 
         db.Spaces.AddRange(valid.Select(i => new Space
         {
@@ -55,19 +69,47 @@ public class SpacesService(AppDbContext db, ICurrentWorkspace ws) : ISpacesServi
         var id = await ws.IdAsync();
         if (req.Count is < 1 or > 200)
             return Result.Fail(ErrorKind.Validation, "Count must be between 1 and 200.");
+        if (req.PricePerHour < 0)
+            return Result.Fail(ErrorKind.Validation, "Price per hour cannot be negative.");
 
+        var taken = await ExistingNamesAsync(id);
+        // Auto names continue after the highest existing "Computer N".
+        var next = taken
+            .Select(n => Regex.Match(n, $"^{ComputerPrefix}(\\d+)$", RegexOptions.IgnoreCase))
+            .Where(m => m.Success && int.TryParse(m.Groups[1].Value, out _))
+            .Select(m => int.Parse(m.Groups[1].Value))
+            .DefaultIfEmpty(0).Max() + 1;
+
+        var newNames = new List<string>();
         for (var i = 0; i < req.Count; i++)
         {
-            var name = req.Names?.ElementAtOrDefault(i);
-            db.Spaces.Add(new Space
+            var given = req.Names?.ElementAtOrDefault(i)?.Trim();
+            string name;
+            if (string.IsNullOrEmpty(given))
             {
-                WorkspaceId = id,
-                Name = string.IsNullOrWhiteSpace(name) ? $"Computer {i + 1}" : name.Trim(),
-                Kind = SpaceKind.Computer,
-                Capacity = 1,
-                PricePerHour = req.PricePerHour
-            });
+                do name = $"{ComputerPrefix}{next++}";
+                while (taken.Contains(name));
+            }
+            else
+            {
+                if (given.Length > InputLimits.Name)
+                    return Result.Fail(ErrorKind.Validation, $"Names can be at most {InputLimits.Name} characters.");
+                if (taken.Contains(given))
+                    return Result.Fail(ErrorKind.Conflict, $"There is already a space named \"{given}\".");
+                name = given;
+            }
+            taken.Add(name);   // also catches the same name twice in this request
+            newNames.Add(name);
         }
+
+        db.Spaces.AddRange(newNames.Select(name => new Space
+        {
+            WorkspaceId = id,
+            Name = name,
+            Kind = SpaceKind.Computer,
+            Capacity = 1,
+            PricePerHour = req.PricePerHour
+        }));
         await db.SaveChangesAsync();
         return Result.Ok();
     }
@@ -79,14 +121,19 @@ public class SpacesService(AppDbContext db, ICurrentWorkspace ws) : ISpacesServi
             .FirstOrDefaultAsync(s => s.Id == spaceId && s.WorkspaceId == id);
         if (space is null) return Result.Fail(ErrorKind.NotFound, "Space not found.");
 
-        if (dto.Kind != SpaceKind.VirtualOffice && dto.Capacity < 1)
-            return Result.Fail(ErrorKind.Validation, "Capacity must be at least 1 for physical spaces.");
+        if (string.IsNullOrWhiteSpace(dto.Name))
+            return Result.Fail(ErrorKind.Validation, "Space name is required.");
 
-        var validationError = ValidateVirtualServices(dto);
+        var validationError = ValidateSpace(dto);
         if (validationError is not null)
             return Result.Fail(ErrorKind.Validation, validationError);
 
-        space.Name = dto.Name.Trim();
+        var name = dto.Name.Trim();
+        var taken = await ExistingNamesAsync(id, exceptSpaceId: spaceId);
+        if (taken.Contains(name))
+            return Result.Fail(ErrorKind.Conflict, $"There is already a space named \"{name}\".");
+
+        space.Name = name;
         space.Kind = dto.Kind;
         space.Capacity = dto.Capacity;
         space.PricePerHour = dto.PricePerHour;
@@ -96,11 +143,33 @@ public class SpacesService(AppDbContext db, ICurrentWorkspace ws) : ISpacesServi
         return Result.Ok();
     }
 
+    async Task<HashSet<string>> ExistingNamesAsync(int workspaceId, int? exceptSpaceId = null)
+    {
+        var names = await db.Spaces
+            .Where(s => s.WorkspaceId == workspaceId && s.Id != exceptSpaceId)
+            .Select(s => s.Name)
+            .ToListAsync();
+        return names.ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string? ValidateSpace(SpaceDto item)
+    {
+        if (!Enum.IsDefined(item.Kind))
+            return "Space kind is invalid.";
+        if (item.Name.Trim().Length > InputLimits.Name)
+            return $"Space names can be at most {InputLimits.Name} characters.";
+        if (item.Kind != SpaceKind.VirtualOffice && item.Capacity < 1)
+            return "Capacity must be at least 1 for physical spaces.";
+        if (item.Capacity < 0)
+            return "Capacity cannot be negative.";
+        if (item.PricePerHour < 0)
+            return "Price per hour cannot be negative.";
+        return ValidateVirtualServices(item);
+    }
+
     private static string? ValidateVirtualServices(SpaceDto item)
     {
         var services = item.VirtualServices ?? [];
-        if (!Enum.IsDefined(item.Kind))
-            return "Space kind is invalid.";
 
         if (item.Kind != SpaceKind.VirtualOffice && services.Count > 0)
             return "Virtual services can only be added to a virtual office.";
@@ -115,6 +184,12 @@ public class SpacesService(AppDbContext db, ICurrentWorkspace ws) : ISpacesServi
         if (services.Any(service => service.KindId == VirtualServiceKind.Other &&
             string.IsNullOrWhiteSpace(service.Name)))
             return "A name is required for an Other virtual service.";
+
+        if (services.Any(service => (service.Name?.Trim().Length ?? 0) > InputLimits.Name))
+            return $"Virtual service names can be at most {InputLimits.Name} characters.";
+
+        if (services.Any(service => (service.Unit?.Trim().Length ?? 0) > InputLimits.Unit))
+            return $"Virtual service units can be at most {InputLimits.Unit} characters.";
 
         if (services.Any(service => service.Quantity is <= 0))
             return "Virtual service quantity must be greater than zero.";
@@ -142,9 +217,12 @@ public class SpacesService(AppDbContext db, ICurrentWorkspace ws) : ISpacesServi
             .FirstOrDefaultAsync(s => s.Id == spaceId && s.WorkspaceId == id);
         if (space is null) return Result.Fail(ErrorKind.NotFound, "Space not found.");
 
-        if (await db.Bookings.AnyAsync(b => b.SpaceId == spaceId && b.EndAt > DateTime.UtcNow))
+        var now = DateTimeOffset.UtcNow;
+        if (await db.Bookings.AnyAsync(b => b.WorkspaceId == id && b.SpaceName == space.Name &&
+                (b.EndsAt > now || (b.Until != null && b.Until > now)) &&
+                b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Completed))
             return Result.Fail(ErrorKind.Conflict, "This space has upcoming bookings.");
-        if (await db.Visits.AnyAsync(v => v.SpaceId == spaceId))
+        if (await db.Visits.AnyAsync(v => v.WorkspaceId == id && v.SpaceName == space.Name))
             return Result.Fail(ErrorKind.Conflict, "This space has past visits. Keep it for your reports.");
 
         db.VirtualServices.RemoveRange(space.VirtualServices);

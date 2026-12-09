@@ -26,6 +26,8 @@ public class StaffService(AppDbContext db, ICurrentWorkspace ws, IPinHasher hash
 
         if (name.Length < 2)
             return Result.Fail(ErrorKind.Validation, "Enter a name.");
+        if (name.Length > InputLimits.Name)
+            return Result.Fail(ErrorKind.Validation, $"Names can be at most {InputLimits.Name} characters.");
         if (!Regex.IsMatch(req.Pin ?? "", @"^\d{4}$"))
             return Result.Fail(ErrorKind.Validation, "PIN must be 4 digits.");
 

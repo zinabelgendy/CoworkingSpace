@@ -1,0 +1,128 @@
+namespace CoWorkingSpace.Api.Features.Services;
+
+/// <summary>
+/// Stops one person from creating many accounts or trying many emails.
+/// A client is its device id (X-Device-Id header from the app) and its IP.
+/// - Sign-up: a device that already created an account cannot create one
+///   for a different email, and one IP can create a few accounts per day.
+/// - Login: failed logins for several different emails from one device or
+///   IP within 10 minutes block that device and IP for 10 minutes.
+/// Kept in memory: it resets when the API restarts.
+/// </summary>
+public sealed class AuthAbuseGuard(IConfiguration config, TimeProvider time)
+{
+    public static readonly TimeSpan LoginWindow = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan LoginBlock = TimeSpan.FromMinutes(10);
+    static readonly TimeSpan DeviceMemory = TimeSpan.FromDays(30);
+    static readonly TimeSpan RegistrationWindow = TimeSpan.FromDays(1);
+
+    readonly Lock _lock = new();
+    readonly Dictionary<string, (string Email, DateTimeOffset At)> _deviceAccounts = [];
+    readonly Dictionary<string, List<DateTimeOffset>> _ipRegistrations = [];
+    readonly Dictionary<string, List<(string Email, DateTimeOffset At)>> _failedLogins = [];
+    readonly Dictionary<string, DateTimeOffset> _blockedUntil = [];
+
+    int MaxRegistrationsPerIp => config.GetValue("Security:MaxRegistrationsPerIpPerDay", 3);
+    int DistinctEmailsBeforeBlock => config.GetValue("Security:LoginDistinctEmailsBeforeBlock", 3);
+
+    /// <summary>Null when this client may register <paramref name="email"/>.</summary>
+    public string? CheckRegistration(string? deviceId, string ip, string email)
+    {
+        var now = time.GetUtcNow();
+        email = email.Trim().ToLowerInvariant();
+        lock (_lock)
+        {
+            if (deviceId is not null &&
+                _deviceAccounts.TryGetValue(deviceId, out var linked) &&
+                now - linked.At < DeviceMemory &&
+                linked.Email != email)
+                return $"This device already has an account ({Mask(linked.Email)}). Log in with it instead.";
+
+            var recent = Recent(_ipRegistrations, ip, now - RegistrationWindow);
+            if (recent.Count >= MaxRegistrationsPerIp)
+                return "Too many new accounts from this network today. Try again tomorrow.";
+        }
+        return null;
+    }
+
+    public void RecordRegistration(string? deviceId, string ip, string email)
+    {
+        var now = time.GetUtcNow();
+        lock (_lock)
+        {
+            if (deviceId is not null)
+                _deviceAccounts[deviceId] = (email.Trim().ToLowerInvariant(), now);
+            Recent(_ipRegistrations, ip, now - RegistrationWindow).Add(now);
+        }
+    }
+
+    /// <summary>How long login stays blocked for this client, or null.</summary>
+    public TimeSpan? LoginBlockedFor(string? deviceId, string ip)
+    {
+        var now = time.GetUtcNow();
+        lock (_lock)
+        {
+            TimeSpan? longest = null;
+            foreach (var key in Keys(deviceId, ip))
+                if (_blockedUntil.TryGetValue(key, out var until) && until > now &&
+                    (longest is null || until - now > longest))
+                    longest = until - now;
+            return longest;
+        }
+    }
+
+    /// <summary>
+    /// Records a failed login. Returns the block length when this failure
+    /// made the client reach the different-emails limit.
+    /// </summary>
+    public TimeSpan? RecordFailedLogin(string? deviceId, string ip, string email)
+    {
+        var now = time.GetUtcNow();
+        email = email.Trim().ToLowerInvariant();
+        lock (_lock)
+        {
+            var blocked = false;
+            foreach (var key in Keys(deviceId, ip))
+            {
+                if (!_failedLogins.TryGetValue(key, out var list))
+                    _failedLogins[key] = list = [];
+                list.RemoveAll(f => now - f.At > LoginWindow);
+                list.Add((email, now));
+                if (list.Select(f => f.Email).Distinct().Count() >= DistinctEmailsBeforeBlock)
+                {
+                    _blockedUntil[key] = now + LoginBlock;
+                    list.Clear();
+                    blocked = true;
+                }
+            }
+            if (blocked)
+                foreach (var key in Keys(deviceId, ip))
+                    _blockedUntil[key] = now + LoginBlock;
+            return blocked ? LoginBlock : null;
+        }
+    }
+
+    static IEnumerable<string> Keys(string? deviceId, string ip)
+    {
+        yield return "ip:" + ip;
+        if (deviceId is not null) yield return "dev:" + deviceId;
+    }
+
+    static List<DateTimeOffset> Recent(
+        Dictionary<string, List<DateTimeOffset>> source, string key, DateTimeOffset since)
+    {
+        if (!source.TryGetValue(key, out var list))
+            source[key] = list = [];
+        list.RemoveAll(at => at < since);
+        return list;
+    }
+
+    /// <summary>"mu***@hotmail.com"</summary>
+    static string Mask(string email)
+    {
+        var at = email.IndexOf('@');
+        if (at <= 0) return "***";
+        var visible = Math.Min(2, at);
+        return email[..visible] + "***" + email[at..];
+    }
+}

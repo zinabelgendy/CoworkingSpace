@@ -15,9 +15,5 @@
             Printing = 7,
             Other = 8
         }
-        public enum BookingStatus { Booked, CheckedIn, Cancelled }
-        public enum VisitStatus { In, Out, CancelledMistake, CancelledEarly }
-        public enum PaymentMethod { Cash, Card, Transfer, PayLater }
-        public enum DrawerEntryType { Expense, CashIn }
     }
 }

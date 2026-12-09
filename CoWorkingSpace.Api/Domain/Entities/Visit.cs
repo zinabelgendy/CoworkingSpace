@@ -1,19 +1,63 @@
-﻿using static CoWorkingSpace.Api.Domain.Enum;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.EntityFrameworkCore;
 
 namespace CoWorkingSpace.Api.Domain.Entities;
 
-public class Visit : BaseEntity
+/// <summary>A check-in at the front desk (walk-in or from a booking).</summary>
+public class Visit : WorkspaceRecord, IValidatableObject
 {
-    public int CustomerId { get; set; }
-    public Customer? Customer { get; set; }
-    public int SpaceId { get; set; }
-    public Space? Space { get; set; }
-    public int? BookingId { get; set; }
-    public Booking? Booking { get; set; }
-    public int ShiftId { get; set; }
-    public Shift? Shift { get; set; }
-    public DateTime CheckIn { get; set; }
-    public DateTime? CheckOut { get; set; }
-    public int People { get; set; } = 1;
-    public VisitStatus Status { get; set; }
+    [MaxLength(64)] public string? CustomerId { get; set; }
+    public required DateTimeOffset CheckedInAt { get; set; }
+    public DateTimeOffset? CheckedOutAt { get; set; }
+    public SpaceType? SpaceType { get; set; }
+    [MaxLength(120)] public string? SpaceName { get; set; }
+    [MaxLength(2000)] public string? Notes { get; set; }
+    [Money, Precision(18, 4)] public decimal Amount { get; set; }
+    [MaxLength(40)] public string? PaymentMethod { get; set; }
+    public bool IsPaid { get; set; }
+    public DateTimeOffset? EndsAt { get; set; }
+    [Range(1, 10000)] public int People { get; set; } = 1;
+    public bool CoveredByPlan { get; set; }
+    [MaxLength(64)] public string? BookingId { get; set; }
+    [MaxLength(120)] public string? PriceLabel { get; set; }
+
+    // Small lists that only make sense inside their visit: stored as JSON
+    // columns, read and written together with the visit.
+    [MaxItems(100)] public List<Guest> Guests { get; set; } = [];
+    [MaxItems(200)] public List<VisitItem> Items { get; set; } = [];
+    [MaxItems(100)] public List<SeatMove> Moves { get; set; } = [];
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext context)
+    {
+        if (CheckedOutAt < CheckedInAt)
+            yield return new("Check-out cannot be before check-in.", [nameof(CheckedOutAt)]);
+    }
+}
+
+public class Guest
+{
+    [Required, MaxLength(120)] public string Name { get; set; } = "";
+    [MaxLength(32)] public string? Phone { get; set; }
+    [MaxLength(64)] public string? CustomerId { get; set; }
+}
+
+public class VisitItem
+{
+    [MaxLength(64)] public string? ProductId { get; set; }
+    [Required, MaxLength(120)] public string Name { get; set; } = "";
+    [Money] public decimal Price { get; set; }
+    [Range(1, 10000)] public int Quantity { get; set; } = 1;
+}
+
+/// <summary>A move to another seat or room during the visit.</summary>
+public class SeatMove
+{
+    [Required, MaxLength(120)] public string From { get; set; } = "";
+    [Required, MaxLength(120)] public string To { get; set; } = "";
+    public DateTimeOffset At { get; set; }
+    [Money] public decimal AmountBefore { get; set; }
+    [Money] public decimal AmountAfter { get; set; }
+    [Money] public decimal PaidBefore { get; set; }
+    [Money] public decimal? EarlierCharge { get; set; }
+    [MaxLength(200)] public string? EarlierDetail { get; set; }
 }

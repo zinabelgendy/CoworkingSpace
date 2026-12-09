@@ -1,4 +1,5 @@
-﻿using CoWorkingSpace.Api.Data;
+﻿using CoWorkingSpace.Api.Common;
+using CoWorkingSpace.Api.Data;
 using CoWorkingSpace.Api.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -31,48 +32,49 @@ public class WorkspaceController(
         if (await db.Workspaces.AnyAsync(w => w.OwnerUserId == UserId))
             return Conflict("Workspace already exists.");
 
-        if (string.IsNullOrWhiteSpace(req.WorkspaceName) || string.IsNullOrWhiteSpace(req.Phone))
-            return BadRequest("Workspace name and phone are required.");
+        if (string.IsNullOrWhiteSpace(req.OwnerName))
+            return BadRequest("Owner name is required.");
+        if (req.OwnerName.Trim().Length > InputLimits.Name)
+            return BadRequest($"Owner name can be at most {InputLimits.Name} characters.");
 
-        if (!locationCatalog.TryGetCountryId(req.StateId, out var countryId) || countryId != req.CountryId)
-            return BadRequest("State ID was not found in the selected country.");
-        if(req.CityId.HasValue)
-            if (!locationCatalog.ContainsCity(req.StateId, req.CityId.Value))
-                return BadRequest("City ID was not found in the selected state.");
+        var error = ValidateDetails(req.WorkspaceName, req.Phone, req.PhoneCode, req.Area,
+                        req.CountryId, req.StateId, req.CityId, req.OpeningHours);
+        if (error is not null)
+            return BadRequest(error);
 
         var ws = new Workspace
         {
-            Name = req.WorkspaceName,
-            Phone = req.Phone,
-            PhoneCode = req.PhoneCode,
+            Name = req.WorkspaceName.Trim(),
+            Phone = req.Phone.Trim(),
+            PhoneCode = req.PhoneCode.Trim(),
             CountryId = req.CountryId,
             StateId = req.StateId,
             CityId = req.CityId,
-            Area = req.Area,
+            Area = req.Area?.Trim(),
             EveryDaySameHours = req.EveryDaySameHours,
             Open24Hours = req.Open24Hours,
             OwnerUserId = UserId
         };
+        if (locationCatalog.TryGetCurrency(req.CountryId, out var currency))
+            ws.Currency = currency;
+
+        // One transaction: a failure must not leave a workspace without its
+        // owner or hours (the owner could not retry: "Workspace already exists").
+        await using var tx = await db.Database.BeginTransactionAsync();
         db.Workspaces.Add(ws);
         await db.SaveChangesAsync();
 
         db.Staff.Add(new Staff
         {
             WorkspaceId = ws.Id,
-            Name = req.OwnerName,
+            Name = req.OwnerName.Trim(),
             Role = StaffRole.Owner,
             UserId = UserId
         });
-        ws.OpeningHours = req.OpeningHours.Select(h => new OpeningHour
-        {
-            WorkspaceId = ws.Id,
-            Day = h.Day,
-            IsClosed = h.IsClosed,
-            OpensAt = h.OpensAt,
-            ClosesAt = h.ClosesAt
-        }).ToList();
+        ws.OpeningHours = ToEntities(ws.Id, req.OpeningHours);
 
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return Ok(new { ws.Id });
     }
 
@@ -85,40 +87,77 @@ public class WorkspaceController(
 
         var ws = await db.Workspaces.Include(w => w.OpeningHours)
             .FirstOrDefaultAsync(w => w.OwnerUserId == UserId);
-        if (ws is null) return NotFound();
+        if (ws is null) return NotFound("Create your workspace first.");
 
-        if (string.IsNullOrWhiteSpace(req.Name) || string.IsNullOrWhiteSpace(req.Phone))
-            return BadRequest("Name and phone are required.");
+        var error = ValidateDetails(req.Name, req.Phone, req.PhoneCode, req.Area,
+                        req.CountryId, req.StateId, req.CityId, req.OpeningHours);
+        if (error is not null)
+            return BadRequest(error);
 
-        if (!locationCatalog.TryGetCountryId(req.StateId, out var countryId) || countryId != req.CountryId)
-            return BadRequest("State ID was not found in the selected country.");
-        if (req.CityId.HasValue)
-            if (!locationCatalog.ContainsCity(req.StateId, req.CityId.Value))
-                return BadRequest("City ID was not found in the selected state.");
-
-        ws.Name = req.Name; ws.Phone = req.Phone; ws.PhoneCode = req.PhoneCode;
+        ws.Name = req.Name.Trim(); ws.Phone = req.Phone.Trim(); ws.PhoneCode = req.PhoneCode.Trim();
         ws.CountryId = req.CountryId; ws.StateId = req.StateId; ws.CityId = req.CityId;
-        ws.Area = req.Area;
+        ws.Area = req.Area?.Trim();
         ws.EveryDaySameHours = req.EveryDaySameHours;
         ws.Open24Hours = req.Open24Hours;
-        ws.Currency = countryId == LocationCatalog.EgyptCountryId ? "EGP" : ws.Currency;
+        if (locationCatalog.TryGetCurrency(req.CountryId, out var currency))
+            ws.Currency = currency;
 
         db.OpeningHours.RemoveRange(ws.OpeningHours);
-        ws.OpeningHours = req.OpeningHours.Select(h => new OpeningHour
-        {
-            WorkspaceId = ws.Id,
-            Day = h.Day,
-            IsClosed = h.IsClosed,
-            OpensAt = h.OpensAt,
-            ClosesAt = h.ClosesAt
-        }).ToList();
+        ws.OpeningHours = ToEntities(ws.Id, req.OpeningHours);
 
         await db.SaveChangesAsync();
         return NoContent();
     }
 
     [HttpGet]
-    public async Task<IActionResult> Get() =>
-        Ok(await db.Workspaces.Include(w => w.OpeningHours)
-            .FirstOrDefaultAsync(w => w.OwnerUserId == UserId));
+    public async Task<IActionResult> Get()
+    {
+        var ws = await db.Workspaces.Include(w => w.OpeningHours)
+            .FirstOrDefaultAsync(w => w.OwnerUserId == UserId);
+        return ws is null ? NotFound("Create your workspace first.") : Ok(ws);
+    }
+
+    string? ValidateDetails(string? name, string? phone, string? phoneCode, string? area,
+        int countryId, int stateId, int? cityId, List<OpeningHourDto>? hours)
+    {
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(phone))
+            return "Workspace name and phone are required.";
+        if (name.Trim().Length > InputLimits.Name)
+            return $"Workspace name can be at most {InputLimits.Name} characters.";
+        if (phone.Trim().Length > InputLimits.Phone)
+            return $"Phone can be at most {InputLimits.Phone} characters.";
+        if ((phoneCode?.Trim().Length ?? 0) > InputLimits.PhoneCode)
+            return $"Phone code can be at most {InputLimits.PhoneCode} characters.";
+        if ((area?.Trim().Length ?? 0) > InputLimits.Area)
+            return $"Area can be at most {InputLimits.Area} characters.";
+
+        if (!locationCatalog.TryGetCountryId(stateId, out var stateCountryId) || stateCountryId != countryId)
+            return "State ID was not found in the selected country.";
+        if (cityId.HasValue && !locationCatalog.ContainsCity(stateId, cityId.Value))
+            return "City ID was not found in the selected state.";
+
+        return ValidateOpeningHours(hours ?? []);
+    }
+
+    // ClosesAt earlier than OpensAt is allowed: it means closing after midnight.
+    static string? ValidateOpeningHours(List<OpeningHourDto> hours)
+    {
+        if (hours.Any(h => !System.Enum.IsDefined(h.Day)))
+            return "Opening hours contain an invalid day.";
+        if (hours.GroupBy(h => h.Day).Any(g => g.Count() > 1))
+            return "Each day can only appear once in opening hours.";
+        if (hours.Any(h => !h.IsClosed && h.OpensAt == h.ClosesAt))
+            return "Opening and closing times cannot be the same on an open day.";
+        return null;
+    }
+
+    static List<OpeningHour> ToEntities(int workspaceId, List<OpeningHourDto> hours) =>
+        hours.Select(h => new OpeningHour
+        {
+            WorkspaceId = workspaceId,
+            Day = h.Day,
+            IsClosed = h.IsClosed,
+            OpensAt = h.OpensAt,
+            ClosesAt = h.ClosesAt
+        }).ToList();
 }
