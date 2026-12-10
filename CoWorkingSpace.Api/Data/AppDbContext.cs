@@ -37,6 +37,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         foreach (var fk in b.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
             fk.DeleteBehavior = DeleteBehavior.Restrict;
 
-        b.Entity<Customer>().HasIndex(c => new { c.WorkspaceId, c.Phone }).IsUnique();
+        b.Entity<Customer>(e =>
+        {
+            e.Property(c => c.Name).HasMaxLength(100);
+            e.Property(c => c.PhoneCode).HasMaxLength(8);
+            e.Property(c => c.Phone).HasMaxLength(20);
+            e.Property(c => c.NameKey).HasMaxLength(200);
+            e.Property(c => c.NameSkeleton).HasMaxLength(200);
+            e.HasIndex(c => new { c.WorkspaceId, c.PhoneCode, c.Phone }).IsUnique();
+        });
     }
 }

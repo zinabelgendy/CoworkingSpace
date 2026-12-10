@@ -14,6 +14,8 @@ public static class ServiceRegistration
 
         services.AddScoped<ISpacesService, SpacesService>();
         services.AddScoped<IStaffService, StaffService>();
+
+        services.AddScoped<ICustomerService, CustomerService>();
         // add each new service here as you create it
 
         return services;
