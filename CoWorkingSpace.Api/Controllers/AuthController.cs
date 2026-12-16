@@ -48,7 +48,7 @@ public class AuthController(
         var result = await users.CreateAsync(user, req.Password);
         if (!result.Succeeded)
             return BadRequest(result.Errors.Select(e => e.Description));
-        abuseGuard.RecordRegistration(DeviceId, ClientIp, req.Email);
+        abuseGuard.RecordRegistration(DeviceId, ClientIp, req.Email, confirmed: false);
 
         var roleResult = await users.AddToRoleAsync(user, "Owner");
         if (!roleResult.Succeeded)
@@ -85,11 +85,54 @@ public class AuthController(
             return BadRequest("The email confirmation link is invalid or expired.");
         }
 
+        var wasConfirmed = user.EmailConfirmed;
         var result = await users.ConfirmEmailAsync(user, decodedToken);
         if (!result.Succeeded)
             return BadRequest("The email confirmation link is invalid or expired.");
+        if (!wasConfirmed)
+            abuseGuard.RecordConfirmation(DeviceId, user.Email!);
 
         return Ok("Email confirmed. You can now log in and complete workspace setup.");
+    }
+
+    /// <summary>
+    /// The app's confirm page (Email:ConfirmEmailUrl) sends the link's userId
+    /// and token here. The first time, the email is confirmed and the owner is
+    /// logged in, so sign-up goes on in the tab the link opened. Opening the
+    /// same link again only confirms; the owner then logs in normally.
+    /// </summary>
+    [HttpPost("confirm-email")]
+    [EnableRateLimiting(RateLimits.AuthLogin)]
+    public async Task<IActionResult> ConfirmEmailAndSignIn(ConfirmEmailRequest req)
+    {
+        const string invalid = "The email confirmation link is invalid or expired.";
+        var user = await users.FindByIdAsync(req.UserId ?? "");
+        if (user is null)
+            return BadRequest(invalid);
+
+        string decodedToken;
+        try
+        {
+            decodedToken = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(req.Token ?? ""));
+        }
+        catch (FormatException)
+        {
+            return BadRequest(invalid);
+        }
+
+        var wasConfirmed = user.EmailConfirmed;
+        var result = await users.ConfirmEmailAsync(user, decodedToken);
+        if (!result.Succeeded)
+            return BadRequest(invalid);
+
+        if (!wasConfirmed)
+            abuseGuard.RecordConfirmation(DeviceId, user.Email!);
+
+        if (wasConfirmed || await users.IsLockedOutAsync(user))
+            return Ok(new ConfirmEmailResponse(user.Email!, false, null));
+
+        var (_, expires) = await SignInAsync(user);
+        return Ok(new ConfirmEmailResponse(user.Email!, true, expires));
     }
 
     [HttpPost("resend-confirmation")]
@@ -242,7 +285,7 @@ public class AuthController(
             var created = await users.CreateAsync(user);
             if (!created.Succeeded)
                 return BadRequest(created.Errors.Select(e => e.Description));
-            abuseGuard.RecordRegistration(DeviceId, ClientIp, identity.Email);
+            abuseGuard.RecordRegistration(DeviceId, ClientIp, identity.Email, confirmed: true);
 
             var role = await users.AddToRoleAsync(user, "Owner");
             if (!role.Succeeded)

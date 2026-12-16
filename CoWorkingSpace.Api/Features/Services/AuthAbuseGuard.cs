@@ -3,8 +3,8 @@ namespace CoWorkingSpace.Api.Features.Services;
 /// <summary>
 /// Stops one person from creating many accounts or trying many emails.
 /// A client is its device id (X-Device-Id header from the app) and its IP.
-/// - Sign-up: a device that already created an account cannot create one
-///   for a different email, and one IP can create a few accounts per day.
+/// - Sign-up: a device with a confirmed account cannot create one for a
+///   different email, and one IP can create a few accounts per day.
 /// - Login: failed logins for several different emails from one device or
 ///   IP within 10 minutes block that device and IP for 10 minutes.
 /// Kept in memory: it resets when the API restarts.
@@ -18,6 +18,8 @@ public sealed class AuthAbuseGuard(IConfiguration config, TimeProvider time)
 
     readonly Lock _lock = new();
     readonly Dictionary<string, (string Email, DateTimeOffset At)> _deviceAccounts = [];
+    // Signed up but not confirmed yet: does not block another sign-up.
+    readonly Dictionary<string, (string Email, DateTimeOffset At)> _pendingDevices = [];
     readonly Dictionary<string, List<DateTimeOffset>> _ipRegistrations = [];
     readonly Dictionary<string, List<(string Email, DateTimeOffset At)>> _failedLogins = [];
     readonly Dictionary<string, DateTimeOffset> _blockedUntil = [];
@@ -45,14 +47,44 @@ public sealed class AuthAbuseGuard(IConfiguration config, TimeProvider time)
         return null;
     }
 
-    public void RecordRegistration(string? deviceId, string ip, string email)
+    /// <summary>
+    /// Counts a new account for this IP. The device is tied to the email
+    /// only once the email is confirmed (<paramref name="confirmed"/> for
+    /// Google, else <see cref="RecordConfirmation"/>), so someone who signs
+    /// up with a mistyped email can still sign up again with the right one.
+    /// </summary>
+    public void RecordRegistration(string? deviceId, string ip, string email, bool confirmed)
     {
         var now = time.GetUtcNow();
+        email = email.Trim().ToLowerInvariant();
         lock (_lock)
         {
             if (deviceId is not null)
-                _deviceAccounts[deviceId] = (email.Trim().ToLowerInvariant(), now);
+            {
+                if (confirmed) _deviceAccounts[deviceId] = (email, now);
+                else _pendingDevices[deviceId] = (email, now);
+            }
             Recent(_ipRegistrations, ip, now - RegistrationWindow).Add(now);
+        }
+    }
+
+    /// <summary>
+    /// The email was just confirmed: ties to it the device it was signed up
+    /// on and the device the link was opened on.
+    /// </summary>
+    public void RecordConfirmation(string? deviceId, string email)
+    {
+        var now = time.GetUtcNow();
+        email = email.Trim().ToLowerInvariant();
+        lock (_lock)
+        {
+            foreach (var (device, pending) in _pendingDevices.ToList())
+            {
+                if (pending.Email != email) continue;
+                _deviceAccounts.TryAdd(device, (email, now));
+                _pendingDevices.Remove(device);
+            }
+            if (deviceId is not null) _deviceAccounts.TryAdd(deviceId, (email, now));
         }
     }
 

@@ -1,39 +1,69 @@
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace CoWorkingSpace.Api.Common;
 
-/// Per-IP request limits for the auth endpoints.
+/// <summary>
+/// Request limits, all token buckets: a client has a bucket of tokens, each
+/// request takes one, and tokens come back at a steady pace. A short burst
+/// (opening the app, sending changes saved while offline) goes straight
+/// through; only a client that keeps going too fast is told to wait.
+///
+/// - Every request: per signed-in owner, else per IP address.
+/// - The auth endpoints also have their own small bucket per IP address.
+///
+/// Needs authentication to run first (to know the owner), and the real
+/// client address from the proxy (see Proxy:KnownNetworks).
+/// </summary>
 public static class RateLimits
 {
+    /// <summary>
     /// Endpoints that send an email (register, resend, forgot password):
-    /// 5 per 10 minutes, so nobody can flood an inbox.
+    /// 5, then one more every 2 minutes, so nobody can flood an inbox.
+    /// </summary>
     public const string AuthEmail = "auth-email";
 
-    /// Login and reset password: 20 per minute.
+    /// <summary>Login, Google, confirm and reset password: 10, then one more every 3 seconds.</summary>
     public const string AuthLogin = "auth-login";
 
-    public static IServiceCollection AddAuthRateLimits(this IServiceCollection services) =>
+    public static IServiceCollection AddAppRateLimits(this IServiceCollection services) =>
         services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            o.AddPolicy(AuthEmail, http => RateLimitPartition.GetFixedWindowLimiter(
-                ClientKey(http),
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(10) }));
-            o.AddPolicy(AuthLogin, http => RateLimitPartition.GetFixedWindowLimiter(
-                ClientKey(http),
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+
+            o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(http =>
+                http.User.FindFirstValue(ClaimTypes.NameIdentifier) is { } userId
+                    // One owner's devices together: 300 at once, 20 a second after that.
+                    ? Bucket($"user:{userId}", burst: 300, refill: 20, every: TimeSpan.FromSeconds(1))
+                    // Not signed in: 60 at once, 5 a second after that.
+                    : Bucket($"ip:{ClientIp(http)}", burst: 60, refill: 5, every: TimeSpan.FromSeconds(1)));
+
+            o.AddPolicy(AuthEmail, http =>
+                Bucket(ClientIp(http), burst: 5, refill: 1, every: TimeSpan.FromMinutes(2)));
+            o.AddPolicy(AuthLogin, http =>
+                Bucket(ClientIp(http), burst: 10, refill: 1, every: TimeSpan.FromSeconds(3)));
+
             o.OnRejected = async (context, ct) =>
             {
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
                     context.HttpContext.Response.Headers.RetryAfter =
-                        ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+                        Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
                 context.HttpContext.Response.ContentType = "text/plain; charset=utf-8";
                 await context.HttpContext.Response.WriteAsync(
-                    "Too many requests. Wait a few minutes and try again.", ct);
+                    "Too many requests. Wait a moment and try again.", ct);
             };
         });
 
-    static string ClientKey(HttpContext http) =>
+    static RateLimitPartition<string> Bucket(string key, int burst, int refill, TimeSpan every) =>
+        RateLimitPartition.GetTokenBucketLimiter(key, _ => new TokenBucketRateLimiterOptions
+        {
+            TokenLimit = burst,
+            TokensPerPeriod = refill,
+            ReplenishmentPeriod = every,
+            QueueLimit = 0, // answer 429 at once; the app waits and retries by itself
+        });
+
+    static string ClientIp(HttpContext http) =>
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 }

@@ -4,6 +4,7 @@ using CoWorkingSpace.Api.Domain.Entities;
 using CoWorkingSpace.Api.Features.Interfaces;
 using CoWorkingSpace.Api.Features.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -92,7 +93,17 @@ builder.Services.AddAuthorization();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AuthAbuseGuard>();
 builder.Services.AddSingleton<GoogleTokenValidator>();
-builder.Services.AddAuthRateLimits();
+builder.Services.AddAppRateLimits();
+
+// Behind a proxy (nginx) every request comes from the proxy's address. Its
+// X-Forwarded-For is believed only when the proxy is in Proxy:KnownNetworks
+// ("172.20.0.0/16"), so a client can't pretend to be someone else.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var network in builder.Configuration.GetSection("Proxy:KnownNetworks").Get<string[]>() ?? [])
+        o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+});
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<AuthSessions>();
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
@@ -185,6 +196,7 @@ if (app.Environment.IsDevelopment())
     });
 }
 
+app.UseForwardedHeaders(); // first: everything after needs the real client address
 app.UseExceptionHandler();
 // Empty 401/403/404/405 answers get a JSON problem body with a message.
 app.UseStatusCodePages();
@@ -193,9 +205,10 @@ app.UseHttpsRedirection();
 app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api/auth"),
     branch => branch.UseResponseCompression());
 app.UseCors("Frontend");
-app.UseRateLimiter();
 app.UseAuthentication();
+app.UseRateLimiter(); // after authentication: limits are per owner
 app.UseMiddleware<CsrfGuard>();
+app.UseMiddleware<AccountGuard>();
 app.UseAuthorization();
 app.MapControllers();
 app.Run();

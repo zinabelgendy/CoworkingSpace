@@ -16,4 +16,6 @@ public class Bill : WorkspaceRecord
     public BillFrequency Frequency { get; set; } = BillFrequency.OneTime;
     [Range(typeof(decimal), "0", "1000000000"), Precision(18, 4)] public decimal PaidAmount { get; set; }
     public bool ShowToStaff { get; set; } = true;
+    /// <summary>The owner's own words on it: "Second floor", "Meter 2".</summary>
+    [MaxLength(500)] public string? Note { get; set; }
 }

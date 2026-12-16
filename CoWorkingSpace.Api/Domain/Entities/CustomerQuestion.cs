@@ -5,7 +5,9 @@ namespace CoWorkingSpace.Api.Domain.Entities;
 /// <summary>A question the front desk asks customers at check-in or check-out.</summary>
 public class CustomerQuestion : WorkspaceRecord
 {
-    [Required, MaxLength(300)] public required string Prompt { get; set; }
+    // Empty while the owner is still writing it (the app never asks a
+    // question without text), so not [Required].
+    [MaxLength(300)] public string Prompt { get; set; } = "";
     public QuestionType Type { get; set; } = QuestionType.MultipleChoice;
     [MaxItems(50)] public List<string> Options { get; set; } = [];
     public QuestionTiming Timing { get; set; } = QuestionTiming.CheckIn;

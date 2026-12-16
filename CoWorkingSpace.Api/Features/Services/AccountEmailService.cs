@@ -19,10 +19,20 @@ public sealed class AccountEmailService(
             (baseUri.Scheme != Uri.UriSchemeHttps && baseUri.Scheme != Uri.UriSchemeHttp))
             throw new InvalidOperationException("Email:PublicApiBaseUrl must be an absolute HTTP or HTTPS URL.");
 
+        // Email:ConfirmEmailUrl: the app's own page, which confirms and
+        // continues sign-up. Without it the link opens the API endpoint.
+        var appPage = configuration["Email:ConfirmEmailUrl"];
+        if (!string.IsNullOrWhiteSpace(appPage) &&
+            (!Uri.TryCreate(appPage, UriKind.Absolute, out var pageUri) ||
+             (pageUri.Scheme != Uri.UriSchemeHttps && pageUri.Scheme != Uri.UriSchemeHttp)))
+            throw new InvalidOperationException("Email:ConfirmEmailUrl must be an absolute HTTP or HTTPS URL.");
+
         var token = await users.GenerateEmailConfirmationTokenAsync(user);
         var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
         var confirmationUrl = QueryHelpers.AddQueryString(
-            $"{apiBaseUrl.TrimEnd('/')}/api/auth/confirm-email",
+            string.IsNullOrWhiteSpace(appPage)
+                ? $"{apiBaseUrl.TrimEnd('/')}/api/auth/confirm-email"
+                : appPage,
             new Dictionary<string, string?> { ["userId"] = user.Id, ["token"] = encodedToken });
         var safeUrl = HtmlEncoder.Default.Encode(confirmationUrl);
 

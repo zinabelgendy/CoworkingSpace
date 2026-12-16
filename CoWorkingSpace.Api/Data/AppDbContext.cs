@@ -57,6 +57,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     {
         base.OnModelCreating(b);
 
+        // One workspace per owner, also when two requests create it at once:
+        // every request finds its workspace by this.
+        b.Entity<Workspace>(e =>
+        {
+            e.Property(w => w.OwnerUserId).HasMaxLength(450);
+            e.HasIndex(w => w.OwnerUserId).IsUnique();
+        });
+
         b.Entity<Staff>().HasIndex(s => new { s.WorkspaceId, s.PinHash })
             .IsUnique().HasFilter("[PinHash] <> ''");
 

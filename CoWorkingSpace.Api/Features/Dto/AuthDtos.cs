@@ -5,6 +5,14 @@ namespace CoWorkingSpace.Api.Features.Dto
     public record EmailRequest(string Email);
     public record ResetPasswordRequest(string Email, string Token, string NewPassword);
     public record GoogleLoginRequest(string IdToken);
+    public record ConfirmEmailRequest(string UserId, string Token);
+
+    /// <summary>
+    /// SignedIn: the link confirmed the email just now and started a login
+    /// (cookie set), so the app continues straight to workspace setup. An
+    /// email confirmed before is not signed in again by the same link.
+    /// </summary>
+    public record ConfirmEmailResponse(string Email, bool SignedIn, DateTimeOffset? ExpiresAt);
 
     /// <summary>
     /// Login result. The browser app uses the HttpOnly cookie set with this

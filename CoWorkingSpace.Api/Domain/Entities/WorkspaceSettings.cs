@@ -9,7 +9,7 @@ public class WorkspaceSettings
     [JsonIgnore] public int WorkspaceId { get; set; }
     [JsonIgnore] public DateTimeOffset UpdatedAt { get; set; }
 
-    public bool AskOpeningCash { get; set; }
+    public bool AskOpeningCash { get; set; } = true;
     public bool ShowExpectedCashAtClose { get; set; }
     [MaxLength(32)] public string WhatsappNumber { get; set; } = "";
     [MaxLength(2000)] public string WhatsappMessage { get; set; } = "";
