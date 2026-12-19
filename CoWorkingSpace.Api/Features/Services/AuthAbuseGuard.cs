@@ -7,12 +7,16 @@ namespace CoWorkingSpace.Api.Features.Services;
 ///   different email, and one IP can create a few accounts per day.
 /// - Login: failed logins for several different emails from one device or
 ///   IP within 10 minutes block that device and IP for 10 minutes.
+/// - The admin account: 5 wrong passwords block that IP for 15 minutes, not
+///   the account, so nobody can keep the admin out by guessing.
 /// Kept in memory: it resets when the API restarts.
 /// </summary>
 public sealed class AuthAbuseGuard(IConfiguration config, TimeProvider time)
 {
     public static readonly TimeSpan LoginWindow = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan LoginBlock = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan AdminBlock = TimeSpan.FromMinutes(15);
+    const int AdminTries = 5;
     static readonly TimeSpan DeviceMemory = TimeSpan.FromDays(30);
     static readonly TimeSpan RegistrationWindow = TimeSpan.FromDays(1);
 
@@ -24,8 +28,33 @@ public sealed class AuthAbuseGuard(IConfiguration config, TimeProvider time)
     readonly Dictionary<string, List<(string Email, DateTimeOffset At)>> _failedLogins = [];
     readonly Dictionary<string, DateTimeOffset> _blockedUntil = [];
 
+    readonly Dictionary<string, (int Count, DateTimeOffset Last)> _adminFailures = [];
+
     int MaxRegistrationsPerIp => config.GetValue("Security:MaxRegistrationsPerIpPerDay", 3);
     int DistinctEmailsBeforeBlock => config.GetValue("Security:LoginDistinctEmailsBeforeBlock", 3);
+
+    /// <summary>How long this IP still waits before trying the admin's password again.</summary>
+    public TimeSpan? AdminBlockedFor(string ip)
+    {
+        lock (_lock)
+        {
+            if (!_adminFailures.TryGetValue(ip, out var failed) || failed.Count < AdminTries) return null;
+            var left = failed.Last + AdminBlock - time.GetUtcNow();
+            return left > TimeSpan.Zero ? left : null;
+        }
+    }
+
+    public void RecordAdminLogin(string ip, bool succeeded)
+    {
+        var now = time.GetUtcNow();
+        lock (_lock)
+        {
+            foreach (var old in _adminFailures.Where(f => now - f.Value.Last >= AdminBlock).ToList())
+                _adminFailures.Remove(old.Key);
+            if (succeeded) _adminFailures.Remove(ip);
+            else _adminFailures[ip] = (_adminFailures.GetValueOrDefault(ip).Count + 1, now);
+        }
+    }
 
     /// <summary>Null when this client may register <paramref name="email"/>.</summary>
     public string? CheckRegistration(string? deviceId, string ip, string email)

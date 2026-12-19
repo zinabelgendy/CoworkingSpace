@@ -4,6 +4,7 @@ namespace CoWorkingSpace.Api.Features.Dto
     public record LoginRequest(string Email, string Password);
     public record EmailRequest(string Email);
     public record ResetPasswordRequest(string Email, string Token, string NewPassword);
+    public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
     public record GoogleLoginRequest(string IdToken);
     public record ConfirmEmailRequest(string UserId, string Token);
 
@@ -17,8 +18,10 @@ namespace CoWorkingSpace.Api.Features.Dto
     /// <summary>
     /// Login result. The browser app uses the HttpOnly cookie set with this
     /// answer and ignores Token; other clients can send Token as a Bearer header.
+    /// The admin gets the cookie only (no Token), which no script can read.
+    /// IsAdmin: open the admin page (the server checks every request anyway).
     /// </summary>
-    public record AuthResponse(string Token, string Email, DateTimeOffset ExpiresAt);
+    public record AuthResponse(string? Token, string Email, DateTimeOffset ExpiresAt, bool IsAdmin);
 
     /// <summary>IsNewAccount: the account was created by this sign-in (go to workspace setup).</summary>
     public record GoogleAuthResponse(string Token, string Email, DateTimeOffset ExpiresAt, bool IsNewAccount);

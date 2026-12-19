@@ -1,4 +1,5 @@
 using CoWorkingSpace.Api.Data;
+using CoWorkingSpace.Api.Domain.Entities;
 using CoWorkingSpace.Api.Features.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -7,28 +8,76 @@ using System.Security.Claims;
 namespace CoWorkingSpace.Api.Common;
 
 /// <summary>
-/// The signed-in owner's workspace. Its id never changes once created, so it
-/// is cached in memory and most requests skip this database lookup.
+/// The workspace a request is about: the signed-in owner's main one, or the
+/// branch of theirs named in <see cref="Header"/>. Only their own can be
+/// named. Kept in memory for a minute so most requests skip this database
+/// lookup. A blocked workspace answers 423: the app then keeps its unsent
+/// changes instead of dropping them.
 /// </summary>
-public class CurrentWorkspace(AppDbContext db, IHttpContextAccessor http, IMemoryCache cache) : ICurrentWorkspace
+public class CurrentWorkspace(
+    AppDbContext db, IHttpContextAccessor http, IMemoryCache cache, TimeProvider time) : ICurrentWorkspace
 {
-    int? _id;
+    /// <summary>The id of the branch the app is showing; not sent for the main workspace.</summary>
+    public const string Header = "X-Branch";
 
-    public async Task<int> IdAsync()
+    List<Found>? _mine;
+
+    public static string CacheKey(string userId) => $"workspace-of:{userId}";
+
+    public async Task<int> IdAsync() =>
+        await FindIdAsync()
+        ?? throw new BadHttpRequestException("Create your workspace first.", StatusCodes.Status409Conflict);
+
+    public async Task<int?> FindIdAsync()
     {
-        if (_id is int id) return id;
+        var mine = await MineAsync();
+        if (mine.Find(w => w.IsMain) is not { } main) return null;
+        var shown = http.HttpContext!.Request.Headers[Header].ToString();
+        var found = shown.Length == 0
+            ? main
+            : mine.Find(w => w.Id.ToString() == shown)
+                ?? throw new BadHttpRequestException(
+                    "This branch no longer exists.", StatusCodes.Status410Gone);
+        if (main.IsBlocked || found.IsBlocked)
+            throw new BadHttpRequestException(
+                "This workspace is blocked. Contact Flatseat to open it again.", StatusCodes.Status423Locked);
+        return found.Id;
+    }
+
+    public async Task<int> MainIdAsync()
+    {
+        await IdAsync();
+        return (await MineAsync()).Single(w => w.IsMain).Id;
+    }
+
+    public async Task RequirePlanAsync(SubscriptionPlan least)
+    {
+        var main = await MainIdAsync();
+        var paid = (await MineAsync()).Single(w => w.Id == main);
+        if (paid.Plan < least || !SubscriptionRules.IsRunning(paid.Plan, paid.PaidUntil, time.GetUtcNow()))
+            throw new BadHttpRequestException(
+                $"This is part of the {least} plan. The owner can ask for it in the app.",
+                StatusCodes.Status402PaymentRequired);
+    }
+
+    /// <summary>The owner's main workspace and its branches; empty before they create one.</summary>
+    async Task<List<Found>> MineAsync()
+    {
+        if (_mine is not null) return _mine;
         var userId = http.HttpContext!.User.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? throw new BadHttpRequestException("Please log in again.", StatusCodes.Status401Unauthorized);
 
-        var key = $"workspace-of:{userId}";
-        if (cache.TryGetValue(key, out int cached)) return (_id = cached).Value;
-
-        _id = await db.Workspaces.AsNoTracking().Where(w => w.OwnerUserId == userId)
-            .Select(w => (int?)w.Id).FirstOrDefaultAsync();
-        if (_id is not int found)
-            throw new BadHttpRequestException("Create your workspace first.", StatusCodes.Status409Conflict);
-
-        cache.Set(key, found, TimeSpan.FromMinutes(30));
-        return found;
+        var found = await cache.GetOrCreateAsync(CacheKey(userId), async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1);
+            return await db.Workspaces.AsNoTracking().Where(w => w.OwnerUserId == userId)
+                .Select(w => new Found(
+                    w.Id, w.MainWorkspaceId == null, w.BlockedAt != null, w.SubscriptionPlan, w.PaidUntil))
+                .ToListAsync();
+        }) ?? [];
+        if (found.Count == 0) cache.Remove(CacheKey(userId)); // they may create it any moment
+        return _mine = found;
     }
+
+    sealed record Found(int Id, bool IsMain, bool IsBlocked, SubscriptionPlan Plan, DateOnly? PaidUntil);
 }

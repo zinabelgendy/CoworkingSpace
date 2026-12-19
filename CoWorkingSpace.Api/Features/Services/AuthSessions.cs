@@ -1,3 +1,4 @@
+using CoWorkingSpace.Api.Common;
 using CoWorkingSpace.Api.Data;
 using CoWorkingSpace.Api.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -29,7 +30,10 @@ public class AuthSessions(AppDbContext db, IMemoryCache cache, TimeProvider time
         ApplicationUser user, IList<string> roles, string? deviceId, string? userAgent)
     {
         var now = time.GetUtcNow();
-        var expires = now.AddHours(config.GetValue("Jwt:ExpiryHours", 12));
+        // The admin sees every workspace: a forgotten login ends sooner.
+        var expires = now.AddHours(roles.Contains(AdminAccount.Role)
+            ? config.GetValue("Admin:SessionHours", 4)
+            : config.GetValue("Jwt:ExpiryHours", 12));
 
         // Old sessions of this owner are no longer needed.
         await db.UserSessions.Where(s => s.UserId == user.Id && (s.ExpiresAt < now || s.RevokedAt != null))

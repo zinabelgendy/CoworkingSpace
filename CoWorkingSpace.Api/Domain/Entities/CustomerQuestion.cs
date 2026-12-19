@@ -12,7 +12,9 @@ public class CustomerQuestion : WorkspaceRecord
     [MaxItems(50)] public List<string> Options { get; set; } = [];
     public QuestionTiming Timing { get; set; } = QuestionTiming.CheckIn;
     public bool Required { get; set; }
-    [Range(0, 10000)] public int Order { get; set; }
+    // Below 0 for the app's starter questions (profession -2, area -1),
+    // which come before the owner's own.
+    [Range(-10000, 10000)] public int Order { get; set; }
     public bool AllowsOther { get; set; }
     public bool EveryVisit { get; set; }
 }

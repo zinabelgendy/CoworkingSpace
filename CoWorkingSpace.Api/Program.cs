@@ -105,6 +105,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
         o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
 });
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<PlanPricing>();
 builder.Services.AddScoped<AuthSessions>();
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<IAccountEmailService, AccountEmailService>();
@@ -175,9 +176,10 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-    foreach (var role in new[] { "Owner" })
+    foreach (var role in new[] { "Owner", AdminAccount.Role })
         if (!await roles.RoleExistsAsync(role))
             await roles.CreateAsync(new IdentityRole(role));
+    if (await AdminAccount.RunCommandAsync(scope.ServiceProvider, args)) return;
 }
 
 if (app.Environment.IsDevelopment())

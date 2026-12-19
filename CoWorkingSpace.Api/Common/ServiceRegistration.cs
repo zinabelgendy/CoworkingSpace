@@ -14,6 +14,13 @@ public static class ServiceRegistration
 
         services.AddScoped<ISpacesService, SpacesService>();
         services.AddScoped<IStaffService, StaffService>();
+        services.AddScoped<WhatsAppService>();
+        services.AddHttpClient<WhatsAppClient>((provider, http) =>
+        {
+            http.BaseAddress = new Uri(provider.GetRequiredService<IConfiguration>()["WhatsApp:GraphUrl"]!);
+            // Uploading the PDF and sending it must fit in the app's 20 seconds.
+            http.Timeout = TimeSpan.FromSeconds(9);
+        });
         // add each new service here as you create it
 
         return services;

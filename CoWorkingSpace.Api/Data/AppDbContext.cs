@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using CoWorkingSpace.Api.Domain.Entities;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +17,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Space> Spaces => Set<Space>();
     public DbSet<VirtualService> VirtualServices => Set<VirtualService>();
     public DbSet<Plan> Plans => Set<Plan>();
+    public DbSet<PlanPrice> PlanPrices => Set<PlanPrice>();
     public DbSet<OpeningHour> OpeningHours => Set<OpeningHour>();
 
     // Day-to-day data the app syncs (ids made by the app)
@@ -32,6 +33,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<WorkspaceSettings> WorkspaceSettings => Set<WorkspaceSettings>();
     public DbSet<WorkspaceSetup> WorkspaceSetups => Set<WorkspaceSetup>();
+
+    // The workspace's own WhatsApp number
+    public DbSet<WhatsAppConnection> WhatsAppConnections => Set<WhatsAppConnection>();
+    public DbSet<WhatsAppMessage> WhatsAppMessages => Set<WhatsAppMessage>();
 
     // Logins
     public DbSet<UserSession> UserSessions => Set<UserSession>();
@@ -51,19 +56,30 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         b.Properties<QuestionType>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<QuestionTiming>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<LinkEvery>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<SubscriptionPlan>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<WhatsAppMessageStatus>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<SubscriptionBilling>().HaveConversion<string>().HaveMaxLength(20);
     }
 
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
 
-        // One workspace per owner, also when two requests create it at once:
-        // every request finds its workspace by this.
+        // One main workspace per owner, also when two requests create it at
+        // once, and any number of branches of it.
         b.Entity<Workspace>(e =>
         {
             e.Property(w => w.OwnerUserId).HasMaxLength(450);
-            e.HasIndex(w => w.OwnerUserId).IsUnique();
+            e.HasIndex(w => w.OwnerUserId).IsUnique().HasFilter("[MainWorkspaceId] IS NULL");
+            e.HasOne<Workspace>().WithMany().HasForeignKey(w => w.MainWorkspaceId);
+            // One branch per add, also when the retry arrives before the first is saved.
+            e.HasIndex(w => new { w.MainWorkspaceId, w.AddKey }).IsUnique().HasFilter("[AddKey] IS NOT NULL");
+            // Workspaces from before subscriptions are on the free plan.
+            e.Property(w => w.SubscriptionPlan).HasDefaultValue(SubscriptionPlan.Free);
         });
+
+        // The Flatseat prices; the admin changes them.
+        b.Entity<PlanPrice>().HasData(PlanPrice.Defaults);
 
         b.Entity<Staff>().HasIndex(s => new { s.WorkspaceId, s.PinHash })
             .IsUnique().HasFilter("[PinHash] <> ''");
@@ -130,6 +146,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                 .OnDelete(DeleteBehavior.Cascade);
             e.Property(s => s.Document).HasColumnType("nvarchar(max)");
         });
+
+        b.Entity<WhatsAppConnection>(e =>
+        {
+            e.HasKey(c => c.WorkspaceId);
+            e.HasOne<Workspace>().WithOne().HasForeignKey<WhatsAppConnection>(c => c.WorkspaceId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<WhatsAppMessage>().HasOne<Workspace>().WithMany().HasForeignKey(m => m.WorkspaceId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         b.Entity<UserSession>(e =>
         {

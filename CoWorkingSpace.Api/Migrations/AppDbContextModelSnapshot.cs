@@ -520,6 +520,64 @@ namespace CoWorkingSpace.Api.Migrations
                     b.ToTable("Plans");
                 });
 
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.PlanPrice", b =>
+                {
+                    b.Property<string>("Plan")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Billing")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("FreeMonths")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("OfferEndsOn")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Plan", "Billing");
+
+                    b.ToTable("PlanPrices");
+
+                    b.HasData(
+                        new
+                        {
+                            Plan = "Plus",
+                            Billing = "Monthly",
+                            FreeMonths = 0,
+                            Price = 999m
+                        },
+                        new
+                        {
+                            Plan = "Plus",
+                            Billing = "Yearly",
+                            FreeMonths = 0,
+                            Price = 9990m
+                        },
+                        new
+                        {
+                            Plan = "Pro",
+                            Billing = "Monthly",
+                            FreeMonths = 0,
+                            Price = 1999m
+                        },
+                        new
+                        {
+                            Plan = "Pro",
+                            Billing = "Yearly",
+                            FreeMonths = 0,
+                            Price = 19990m
+                        });
+                });
+
             modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.Product", b =>
                 {
                     b.Property<int>("WorkspaceId")
@@ -884,6 +942,110 @@ namespace CoWorkingSpace.Api.Migrations
                     b.ToTable("Visits");
                 });
 
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.WhatsAppConnection", b =>
+                {
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AccessToken")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("AppId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("BusinessAccountId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset>("ConnectedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("PhoneNumberId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset?>("TokenExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("WorkspaceId");
+
+                    b.ToTable("WhatsAppConnections");
+                });
+
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.WhatsAppMessage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("HasInvoice")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("LinkLabel")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<string>("LinkUrl")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("TemplateName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.ToTable("WhatsAppMessages");
+                });
+
             modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.Workspace", b =>
                 {
                     b.Property<int>("Id")
@@ -892,8 +1054,18 @@ namespace CoWorkingSpace.Api.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<Guid?>("AddKey")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Area")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("BlockNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTimeOffset?>("BlockedAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<int?>("CityId")
                         .HasColumnType("int");
@@ -911,6 +1083,9 @@ namespace CoWorkingSpace.Api.Migrations
                     b.Property<bool>("EveryDaySameHours")
                         .HasColumnType("bit");
 
+                    b.Property<int?>("MainWorkspaceId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -923,6 +1098,13 @@ namespace CoWorkingSpace.Api.Migrations
                         .HasMaxLength(450)
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<decimal?>("PaidPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly?>("PaidUntil")
+                        .HasColumnType("date");
+
                     b.Property<string>("Phone")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -931,16 +1113,53 @@ namespace CoWorkingSpace.Api.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTimeOffset?>("RequestedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("RequestedBilling")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int?>("RequestedFreeMonths")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RequestedPlan")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<decimal?>("RequestedPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<bool>("SetupCompleted")
                         .HasColumnType("bit");
 
                     b.Property<int?>("StateId")
                         .HasColumnType("int");
 
+                    b.Property<DateOnly?>("SubscribedOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("SubscriptionBilling")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("SubscriptionPlan")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Free");
+
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerUserId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[MainWorkspaceId] IS NULL");
+
+                    b.HasIndex("MainWorkspaceId", "AddKey")
+                        .IsUnique()
+                        .HasFilter("[AddKey] IS NOT NULL");
 
                     b.ToTable("Workspaces");
                 });
@@ -1361,6 +1580,32 @@ namespace CoWorkingSpace.Api.Migrations
                         .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.WhatsAppConnection", b =>
+                {
+                    b.HasOne("CoWorkingSpace.Api.Domain.Entities.Workspace", null)
+                        .WithOne()
+                        .HasForeignKey("CoWorkingSpace.Api.Domain.Entities.WhatsAppConnection", "WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.WhatsAppMessage", b =>
+                {
+                    b.HasOne("CoWorkingSpace.Api.Domain.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.Workspace", b =>
+                {
+                    b.HasOne("CoWorkingSpace.Api.Domain.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("MainWorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.WorkspaceSettings", b =>

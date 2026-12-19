@@ -27,6 +27,15 @@ public static class RateLimits
     /// <summary>Login, Google, confirm and reset password: 10, then one more every 3 seconds.</summary>
     public const string AuthLogin = "auth-login";
 
+    /// <summary>Connecting WhatsApp and asking for approval: 10, then one more every 30 seconds.</summary>
+    public const string WhatsAppSetup = "whatsapp-setup";
+
+    /// <summary>
+    /// WhatsApp messages to customers (each can cost the owner money): 30,
+    /// then one more every 5 seconds.
+    /// </summary>
+    public const string WhatsAppSend = "whatsapp-send";
+
     public static IServiceCollection AddAppRateLimits(this IServiceCollection services) =>
         services.AddRateLimiter(o =>
         {
@@ -43,6 +52,11 @@ public static class RateLimits
                 Bucket(ClientIp(http), burst: 5, refill: 1, every: TimeSpan.FromMinutes(2)));
             o.AddPolicy(AuthLogin, http =>
                 Bucket(ClientIp(http), burst: 10, refill: 1, every: TimeSpan.FromSeconds(3)));
+
+            o.AddPolicy(WhatsAppSetup, http =>
+                Bucket(UserOf(http), burst: 10, refill: 1, every: TimeSpan.FromSeconds(30)));
+            o.AddPolicy(WhatsAppSend, http =>
+                Bucket(UserOf(http), burst: 30, refill: 1, every: TimeSpan.FromSeconds(5)));
 
             o.OnRejected = async (context, ct) =>
             {
@@ -63,6 +77,9 @@ public static class RateLimits
             ReplenishmentPeriod = every,
             QueueLimit = 0, // answer 429 at once; the app waits and retries by itself
         });
+
+    static string UserOf(HttpContext http) =>
+        http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ClientIp(http);
 
     static string ClientIp(HttpContext http) =>
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown";

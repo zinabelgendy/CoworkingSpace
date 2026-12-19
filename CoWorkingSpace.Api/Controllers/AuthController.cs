@@ -30,6 +30,8 @@ public class AuthController(
 
     string ClientIp => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
+    Task<bool> IsAdminAsync(ApplicationUser user) => users.IsInRoleAsync(user, AdminAccount.Role);
+
     IActionResult TooManyRequests(string message, TimeSpan retryAfter)
     {
         Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
@@ -162,7 +164,8 @@ public class AuthController(
     public async Task<IActionResult> ForgotPassword(EmailRequest req)
     {
         var user = await users.FindByEmailAsync(req.Email);
-        if (user is not null && user.EmailConfirmed)
+        // Never for the admin: whoever reads that mailbox would get in.
+        if (user is not null && user.EmailConfirmed && !await IsAdminAsync(user))
         {
             try
             {
@@ -184,7 +187,7 @@ public class AuthController(
     public async Task<IActionResult> ResetPassword(ResetPasswordRequest req)
     {
         var user = await users.FindByEmailAsync(req.Email);
-        if (user is null || !user.EmailConfirmed)
+        if (user is null || !user.EmailConfirmed || await IsAdminAsync(user))
             return BadRequest("The password reset link is invalid or expired.");
 
         string decodedToken;
@@ -220,17 +223,24 @@ public class AuthController(
         if (user is null)
             return await FailedLogin(req.Email);
 
-        // 5 wrong passwords in a row lock this account for 5 minutes (see Program.cs).
-        if (await users.IsLockedOutAsync(user))
-        {
-            var end = await users.GetLockoutEndDateAsync(user) ?? DateTimeOffset.UtcNow;
-            return TooManyRequests("Too many wrong attempts. Try again in a few minutes.",
-                end - DateTimeOffset.UtcNow);
-        }
+        // 5 wrong passwords in a row lock this account for 5 minutes (see
+        // Program.cs); for the admin they lock the address they came from.
+        var isAdmin = await IsAdminAsync(user);
+        var locked = isAdmin ? abuseGuard.AdminBlockedFor(ClientIp)
+            : await users.IsLockedOutAsync(user)
+                ? (await users.GetLockoutEndDateAsync(user) ?? DateTimeOffset.UtcNow) - DateTimeOffset.UtcNow
+                : null;
+        if (locked is { } left)
+            return TooManyRequests("Too many wrong attempts. Try again in a few minutes.", left);
 
         if (!await users.CheckPasswordAsync(user, req.Password))
         {
-            await users.AccessFailedAsync(user);
+            if (isAdmin)
+            {
+                abuseGuard.RecordAdminLogin(ClientIp, succeeded: false);
+                logger.LogWarning("Wrong password for the admin account from {Ip}", ClientIp);
+            }
+            else await users.AccessFailedAsync(user);
             return await FailedLogin(req.Email);
         }
         await users.ResetAccessFailedCountAsync(user);
@@ -239,7 +249,12 @@ public class AuthController(
             return Unauthorized("Confirm your email before logging in.");
 
         var (token, expires) = await SignInAsync(user);
-        return Ok(new AuthResponse(token, user.Email!, expires));
+        if (isAdmin)
+        {
+            abuseGuard.RecordAdminLogin(ClientIp, succeeded: true);
+            logger.LogWarning("The admin logged in from {Ip}", ClientIp);
+        }
+        return Ok(new AuthResponse(isAdmin ? null : token, user.Email!, expires, isAdmin));
     }
 
     /// <summary>
@@ -294,6 +309,10 @@ public class AuthController(
         }
         else
         {
+            // The admin logs in with the password only.
+            if (await IsAdminAsync(user))
+                return Unauthorized("Google sign-in failed. Please try again.");
+
             if (await users.IsLockedOutAsync(user))
             {
                 var end = await users.GetLockoutEndDateAsync(user) ?? DateTimeOffset.UtcNow;
@@ -343,6 +362,42 @@ public class AuthController(
             DeviceId, Request.Headers.UserAgent.ToString());
         sessions.WriteCookie(HttpContext, token, expires);
         return (token, expires);
+    }
+
+    /// <summary>
+    /// The admin picks a new password, proving the old one first. Wrong tries
+    /// count like wrong logins. Every other login ends; this one continues.
+    /// </summary>
+    [HttpPost("admin-password")]
+    [Authorize(Roles = AdminAccount.Role)]
+    [EnableRateLimiting(RateLimits.AuthLogin)]
+    public async Task<IActionResult> ChangeAdminPassword(ChangePasswordRequest req)
+    {
+        if (abuseGuard.AdminBlockedFor(ClientIp) is { } left)
+            return TooManyRequests("Too many wrong attempts. Try again in a few minutes.", left);
+        var admin = await users.GetUserAsync(User);
+        if (admin is null) return Unauthorized();
+
+        if (!await users.CheckPasswordAsync(admin, req.CurrentPassword))
+        {
+            abuseGuard.RecordAdminLogin(ClientIp, succeeded: false);
+            logger.LogWarning("Wrong current password for the admin account from {Ip}", ClientIp);
+            return BadRequest("The current password is wrong.");
+        }
+        if (req.NewPassword.Length < AdminAccount.MinPasswordLength)
+            return BadRequest(AdminAccount.TooShort);
+        if (req.NewPassword == req.CurrentPassword)
+            return BadRequest("Use a password you don't have now.");
+
+        var result = await users.ChangePasswordAsync(admin, req.CurrentPassword, req.NewPassword);
+        if (!result.Succeeded)
+            return BadRequest(string.Join(" ", result.Errors.Select(e => e.Description)));
+
+        abuseGuard.RecordAdminLogin(ClientIp, succeeded: true);
+        await sessions.RevokeAllAsync(admin.Id);
+        await SignInAsync(admin);
+        logger.LogWarning("The admin's password was changed from {Ip}", ClientIp);
+        return NoContent();
     }
 
     /// <summary>Who is logged in (the app calls this on start to check the cookie).</summary>

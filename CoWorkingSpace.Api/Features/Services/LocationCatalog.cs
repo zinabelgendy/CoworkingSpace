@@ -99,6 +99,17 @@ public sealed class LocationCatalog
     public bool TryGetCountryId(int stateId, out int countryId) =>
         _countryByState.TryGetValue(stateId, out countryId);
 
+    /// <summary>English names; null for what isn't set or isn't known.</summary>
+    public (string? Country, string? State, string? City) NamesOf(int? countryId, int? stateId, int? cityId)
+    {
+        static string? Name(IEnumerable<LocationOption> options, int? id) =>
+            options.FirstOrDefault(o => o.Id == id)?.Name;
+        return (
+            Name(Countries, countryId),
+            TryGetStates(countryId ?? 0, out var states) ? Name(states, stateId) : null,
+            TryGetCities(stateId ?? 0, out var cities) ? Name(cities, cityId) : null);
+    }
+
     public bool TryGetCurrency(int countryId, out string currency) =>
         _currencyByCountry.TryGetValue(countryId, out currency!);
 
