@@ -65,16 +65,23 @@ public class Workspace
     }
 
     /// <summary>
+    /// Asking for the plan they have while it still runs, monthly or yearly:
+    /// the new time starts the day after its last paid day.
+    /// </summary>
+    public static bool Renews(SubscriptionPlan asked, SubscriptionPlan plan, DateOnly? paidUntil, DateTimeOffset now) =>
+        asked == plan && SubscriptionRules.IsRunning(plan, paidUntil, now);
+
+    /// <summary>
     /// Turns on what the owner asked for, at the price and offer they asked
-    /// with. It starts today; renewing the plan that still runs adds to its
-    /// last day, so no paid day is lost.
+    /// with. It starts today; renewing the plan that still runs starts the
+    /// day after its last paid day, so no paid day is lost.
     /// </summary>
     public void EnableRequestedPlan(DateTimeOffset now)
     {
         if (RequestedPlan is not { } plan) throw new InvalidOperationException("Nothing was asked for.");
         var billing = RequestedBilling ?? Entities.SubscriptionBilling.Monthly;
         var today = SubscriptionRules.Today(now);
-        var renews = plan == SubscriptionPlan && SubscriptionRules.IsRunning(SubscriptionPlan, PaidUntil, now);
+        var renews = Renews(plan, SubscriptionPlan, PaidUntil, now);
         var from = renews && PaidUntil is { } until ? until : today;
         SubscribedOn = renews ? SubscribedOn ?? today : today;
         SubscriptionPlan = plan;

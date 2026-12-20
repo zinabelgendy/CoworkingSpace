@@ -79,7 +79,10 @@ public static class AdminLimits
     public const int Note = 300;
 }
 
-/// <summary>A plan an owner waits for.</summary>
+/// <summary>
+/// A plan an owner waits for. Renews: the plan they have and that still runs,
+/// so enabling it starts the day after PaidUntil.
+/// </summary>
 public record AdminPlanRequest(
     int Id, string Name, SubscriptionPlan RequestedPlan, SubscriptionBilling? RequestedBilling, DateTimeOffset RequestedAt,
-    int? RequestedFreeMonths = null);
+    int? RequestedFreeMonths = null, bool Renews = false, DateOnly? PaidUntil = null);

@@ -43,14 +43,22 @@ public class AdminController(
     /// page asks every few seconds.
     /// </summary>
     [HttpGet("requests")]
-    public async Task<List<AdminPlanRequest>> Requests(CancellationToken ct) =>
-        await db.Workspaces.AsNoTracking()
+    public async Task<List<AdminPlanRequest>> Requests(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var waiting = await db.Workspaces.AsNoTracking()
             .Where(w => w.RequestedPlan != null)
             .OrderByDescending(w => w.RequestedAt)
-            .Select(w => new AdminPlanRequest(
-                w.Id, w.Name, w.RequestedPlan!.Value, w.RequestedBilling, w.RequestedAt!.Value,
-                w.RequestedFreeMonths))
+            .Select(w => new { w.Id, w.Name, w.RequestedPlan, w.RequestedBilling, w.RequestedAt, w.RequestedFreeMonths,
+                w.SubscriptionPlan, w.PaidUntil })
             .ToListAsync(ct);
+        return [.. waiting.Select(w =>
+        {
+            var renews = Workspace.Renews(w.RequestedPlan!.Value, w.SubscriptionPlan, w.PaidUntil, now);
+            return new AdminPlanRequest(w.Id, w.Name, w.RequestedPlan.Value, w.RequestedBilling, w.RequestedAt!.Value,
+                w.RequestedFreeMonths, renews, renews ? w.PaidUntil : null);
+        })];
+    }
 
     /// <summary>Everything staff recorded about this workspace's customers.</summary>
     [HttpGet("{id:int}/records")]

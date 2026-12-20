@@ -65,9 +65,12 @@ public abstract class RecordsController<T>(AppDbContext db, ICurrentWorkspace wo
 
     [HttpDelete("{id}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(string id, CancellationToken ct)
     {
         var workspaceId = await workspace.IdAsync();
+        if (await RefuseDeleteAsync(workspaceId, id, ct) is { } why)
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: why);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await OnDeleteAsync(workspaceId, id, ct);
         await db.Set<T>().Where(r => r.WorkspaceId == workspaceId && r.Id == id)
@@ -75,6 +78,10 @@ public abstract class RecordsController<T>(AppDbContext db, ICurrentWorkspace wo
         await tx.CommitAsync(ct);
         return NoContent();
     }
+
+    /// <summary>Why this record may not be deleted; null when it may.</summary>
+    protected virtual Task<string?> RefuseDeleteAsync(int workspaceId, string id, CancellationToken ct) =>
+        Task.FromResult<string?>(null);
 
     /// <summary>Removes rows that depend on the deleted record.</summary>
     protected virtual Task OnDeleteAsync(int workspaceId, string id, CancellationToken ct) =>
@@ -96,9 +103,20 @@ public abstract class RecordsController<T>(AppDbContext db, ICurrentWorkspace wo
     }
 }
 
+/// <summary>
+/// Customers are kept: one with anything recorded can't be deleted. Only a
+/// customer just made by a check-in that is undone (its visit gone first)
+/// goes.
+/// </summary>
 [Route("api/customers")]
 public class CustomersController(AppDbContext db, ICurrentWorkspace ws, TimeProvider time)
-    : RecordsController<Customer>(db, ws, time);
+    : RecordsController<Customer>(db, ws, time)
+{
+    protected override async Task<string?> RefuseDeleteAsync(int workspaceId, string id, CancellationToken ct) =>
+        await CustomerHistory.HasAnyAsync(Db, workspaceId, id, ct)
+            ? "Customers can't be deleted: their visits, bookings and payments are kept."
+            : null;
+}
 
 [Route("api/visits")]
 public class VisitsController(AppDbContext db, ICurrentWorkspace ws, TimeProvider time)
