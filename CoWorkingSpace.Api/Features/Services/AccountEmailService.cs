@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Encodings.Web;
 using CoWorkingSpace.Api.Domain.Entities;
 using CoWorkingSpace.Api.Features.Interfaces;
 using Microsoft.AspNetCore.Identity;
@@ -34,10 +33,7 @@ public sealed class AccountEmailService(
                 ? $"{apiBaseUrl.TrimEnd('/')}/api/auth/confirm-email"
                 : appPage,
             new Dictionary<string, string?> { ["userId"] = user.Id, ["token"] = encodedToken });
-        var safeUrl = HtmlEncoder.Default.Encode(confirmationUrl);
-
-        await emailSender.SendAsync(user.Email!, "Verify your email",
-            $"<p>Confirm your email address to activate your owner account.</p><p><a href=\"{safeUrl}\">Verify email</a></p>");
+        await SendAsync(user, AccountEmailTemplate.ConfirmEmail(confirmationUrl, Support));
     }
 
     public async Task SendPasswordResetAsync(ApplicationUser user)
@@ -51,9 +47,12 @@ public sealed class AccountEmailService(
         var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
         var url = QueryHelpers.AddQueryString(resetUrl,
             new Dictionary<string, string?> { ["email"] = user.Email, ["token"] = encodedToken });
-        var safeUrl = HtmlEncoder.Default.Encode(url);
-
-        await emailSender.SendAsync(user.Email!, "Reset your password",
-            $"<p>Use the link below to reset your owner account password. If you did not request this, you can ignore this email.</p><p><a href=\"{safeUrl}\">Reset password</a></p>");
+        await SendAsync(user, AccountEmailTemplate.ResetPassword(url, Support));
     }
+
+    /// <summary>Where owners write with questions (Email:SupportAddress), if set.</summary>
+    string? Support => configuration["Email:SupportAddress"];
+
+    Task SendAsync(ApplicationUser user, AccountEmailTemplate.Email email) =>
+        emailSender.SendAsync(user.Email!, email.Subject, email.Html, email.Text);
 }
