@@ -149,6 +149,74 @@ namespace CoWorkingSpace.Api.Migrations
                     b.ToTable("Bills");
                 });
 
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.BlogPost", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("OwnPage")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("PublishedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublishedAt");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("BlogPosts");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Body = "",
+                            Minutes = 5,
+                            OwnPage = true,
+                            PublishedAt = new DateTimeOffset(new DateTime(2026, 12, 3, 9, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 2, 0, 0, 0)),
+                            Slug = "shift-cash",
+                            Summary = "خطوات بسيطة لمراجعة الدرج آخر كل شيفت من غير ما تتهم حد.",
+                            Title = "إزاي تعرف إن فلوس الشيفت ناقصة قبل ما الفرق يكبر",
+                            Topic = "money"
+                        });
+                });
+
             modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.Booking", b =>
                 {
                     b.Property<int>("WorkspaceId")

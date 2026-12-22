@@ -86,3 +86,13 @@ public static class AdminLimits
 public record AdminPlanRequest(
     int Id, string Name, SubscriptionPlan RequestedPlan, SubscriptionBilling? RequestedBilling, DateTimeOffset RequestedAt,
     int? RequestedFreeMonths = null, bool Renews = false, DateOnly? PaidUntil = null);
+
+/// <summary>
+/// Someone who confirmed their email but hasn't finished the first-time
+/// setup. Step: the setup step they reached, 1 to 6; 1 is the workspace's
+/// details, so there is no workspace yet. Started: their first login (the
+/// confirm link logs them in); last seen: their last login or setup save.
+/// </summary>
+public record AdminUnfinishedSetup(
+    string Email, string? Name, int Step, int? WorkspaceId, string? WorkspaceName,
+    string? Phone, string? PhoneCode, DateTimeOffset? StartedAt, DateTimeOffset? LastSeenAt);

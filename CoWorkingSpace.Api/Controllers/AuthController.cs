@@ -134,7 +134,7 @@ public class AuthController(
             return Ok(new ConfirmEmailResponse(user.Email!, false, null));
 
         var (_, expires) = await SignInAsync(user);
-        return Ok(new ConfirmEmailResponse(user.Email!, true, expires));
+        return Ok(new ConfirmEmailResponse(user.Email!, true, expires, user.Id));
     }
 
     [HttpPost("resend-confirmation")]
@@ -254,7 +254,7 @@ public class AuthController(
             abuseGuard.RecordAdminLogin(ClientIp, succeeded: true);
             logger.LogWarning("The admin logged in from {Ip}", ClientIp);
         }
-        return Ok(new AuthResponse(isAdmin ? null : token, user.Email!, expires, isAdmin));
+        return Ok(new AuthResponse(isAdmin ? null : token, user.Email!, expires, isAdmin, isAdmin ? null : user.Id));
     }
 
     /// <summary>
@@ -342,7 +342,7 @@ public class AuthController(
         }
 
         var (token, expires) = await SignInAsync(user);
-        return Ok(new GoogleAuthResponse(token, user.Email!, expires, isNew));
+        return Ok(new GoogleAuthResponse(token, user.Email!, expires, isNew, user.Id));
     }
 
     async Task<IActionResult> FailedLogin(string email)
@@ -411,7 +411,8 @@ public class AuthController(
         return new MeResponse(
             User.FindFirstValue(ClaimTypes.Email) ?? "",
             User.FindAll(ClaimTypes.Role).Select(c => c.Value),
-            exp);
+            exp,
+            User.FindFirstValue(ClaimTypes.NameIdentifier));
     }
 
     /// <summary>Ends this login on the server and removes the cookie.</summary>

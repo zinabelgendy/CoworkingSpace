@@ -20,6 +20,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<PlanPrice> PlanPrices => Set<PlanPrice>();
     public DbSet<OpeningHour> OpeningHours => Set<OpeningHour>();
 
+    // The website's blog, written by the admin
+    public DbSet<BlogPost> BlogPosts => Set<BlogPost>();
+
     // Day-to-day data the app syncs (ids made by the app)
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Visit> Visits => Set<Visit>();
@@ -80,6 +83,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
         // The Flatseat prices; the admin changes them.
         b.Entity<PlanPrice>().HasData(PlanPrice.Defaults);
+
+        // The article the website had before the admin could post.
+        b.Entity<BlogPost>().HasData(BlogPost.ShiftCash);
 
         b.Entity<Staff>().HasIndex(s => new { s.WorkspaceId, s.PinHash })
             .IsUnique().HasFilter("[PinHash] <> ''");
