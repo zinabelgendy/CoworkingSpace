@@ -11,7 +11,7 @@ namespace CoWorkingSpace.Api.Controllers;
 
 /// <summary>
 /// The workspace's own WhatsApp number: connect it, get the message approved,
-/// send it. All of that needs a paid plan.
+/// send it. All of that needs Pro.
 /// </summary>
 [ApiController]
 [Route("api/whatsapp")]
@@ -29,7 +29,7 @@ public class WhatsAppController(WhatsAppService whatsApp, ICurrentWorkspace work
     [EnableRateLimiting(RateLimits.WhatsAppSetup)]
     public async Task<WhatsAppState> Connect(ConnectWhatsAppRequest req, CancellationToken ct)
     {
-        await workspace.RequirePlanAsync(SubscriptionPlan.Plus);
+        await workspace.RequirePlanAsync(SubscriptionPlan.Pro);
         return await whatsApp.ConnectAsync(req, ct);
     }
 
@@ -45,7 +45,7 @@ public class WhatsAppController(WhatsAppService whatsApp, ICurrentWorkspace work
     [EnableRateLimiting(RateLimits.WhatsAppSetup)]
     public async Task<WhatsAppState> Submit(SubmitWhatsAppMessageRequest req, CancellationToken ct)
     {
-        await workspace.RequirePlanAsync(SubscriptionPlan.Plus);
+        await workspace.RequirePlanAsync(SubscriptionPlan.Pro);
         return await whatsApp.SubmitAsync(req, ct);
     }
 
@@ -58,7 +58,7 @@ public class WhatsAppController(WhatsAppService whatsApp, ICurrentWorkspace work
     [RequestSizeLimit(8_000_000)] // the invoice PDF
     public async Task<IActionResult> Send(SendWhatsAppMessageRequest req, CancellationToken ct)
     {
-        await workspace.RequirePlanAsync(SubscriptionPlan.Plus);
+        await workspace.RequirePlanAsync(SubscriptionPlan.Pro);
         await whatsApp.SendAsync(req, ct);
         return NoContent();
     }
