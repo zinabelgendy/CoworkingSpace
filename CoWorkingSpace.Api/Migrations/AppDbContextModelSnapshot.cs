@@ -149,6 +149,39 @@ namespace CoWorkingSpace.Api.Migrations
                     b.ToTable("Bills");
                 });
 
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.BlogImage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("BlogImages");
+                });
+
             modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.BlogPost", b =>
                 {
                     b.Property<int>("Id")
@@ -160,6 +193,14 @@ namespace CoWorkingSpace.Api.Migrations
                     b.Property<string>("Body")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("BodyEn")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Cover")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
 
                     b.Property<int>("Minutes")
                         .HasColumnType("int");
@@ -180,7 +221,17 @@ namespace CoWorkingSpace.Api.Migrations
                         .HasMaxLength(400)
                         .HasColumnType("nvarchar(400)");
 
+                    b.Property<string>("SummaryEn")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
                     b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("TitleEn")
                         .IsRequired()
                         .HasMaxLength(160)
                         .HasColumnType("nvarchar(160)");
@@ -207,12 +258,15 @@ namespace CoWorkingSpace.Api.Migrations
                         {
                             Id = 1,
                             Body = "",
+                            BodyEn = "",
                             Minutes = 5,
                             OwnPage = true,
                             PublishedAt = new DateTimeOffset(new DateTime(2026, 12, 3, 9, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 2, 0, 0, 0)),
                             Slug = "shift-cash",
                             Summary = "خطوات بسيطة لمراجعة الدرج آخر كل شيفت من غير ما تتهم حد.",
+                            SummaryEn = "Simple steps to check the drawer after every shift without accusing anyone.",
                             Title = "إزاي تعرف إن فلوس الشيفت ناقصة قبل ما الفرق يكبر",
+                            TitleEn = "How to spot a short shift drawer before the gap grows",
                             Topic = "money"
                         });
                 });

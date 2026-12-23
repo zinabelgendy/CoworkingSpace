@@ -22,6 +22,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
     // The website's blog, written by the admin
     public DbSet<BlogPost> BlogPosts => Set<BlogPost>();
+    public DbSet<BlogImage> BlogImages => Set<BlogImage>();
 
     // Day-to-day data the app syncs (ids made by the app)
     public DbSet<Customer> Customers => Set<Customer>();

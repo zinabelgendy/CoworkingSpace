@@ -30,9 +30,23 @@ public class BlogPost
 
     /// <summary>
     /// Plain text. A blank line starts a new paragraph; a line starting with
-    /// "## " is a heading, "- " a list item and "> " a quote.
+    /// "## " is a heading, "### " a smaller one, "- " a list item, "> " a
+    /// quote, and a line of just "![caption](address)" an image. In text,
+    /// [words](address) is a link and **words** bold. The website draws it
+    /// as text, never as HTML.
     /// </summary>
     public string Body { get; set; } = "";
+
+    /// <summary>
+    /// The English version, shown when the website is in English. Empty: the
+    /// post has none, and the Arabic shows in English too.
+    /// </summary>
+    [MaxLength(BlogLimits.Title)] public string TitleEn { get; set; } = "";
+    [MaxLength(BlogLimits.Summary)] public string SummaryEn { get; set; } = "";
+    public string BodyEn { get; set; } = "";
+
+    /// <summary>The picture on its card and at its top: a <see cref="BlogImage"/>'s name, or null.</summary>
+    [MaxLength(BlogImage.NameLength)] public string? Cover { get; set; }
 
     [MaxLength(20)] public string Topic { get; set; } = "systems";
 
@@ -81,6 +95,8 @@ public class BlogPost
         Topic = "money",
         Title = "إزاي تعرف إن فلوس الشيفت ناقصة قبل ما الفرق يكبر",
         Summary = "خطوات بسيطة لمراجعة الدرج آخر كل شيفت من غير ما تتهم حد.",
+        TitleEn = "How to spot a short shift drawer before the gap grows",
+        SummaryEn = "Simple steps to check the drawer after every shift without accusing anyone.",
         OwnPage = true,
         Minutes = 5,
         PublishedAt = new DateTimeOffset(2026, 12, 3, 9, 0, 0, TimeSpan.FromHours(2)),

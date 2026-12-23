@@ -92,7 +92,11 @@ public record AdminPlanRequest(
 /// setup. Step: the setup step they reached, 1 to 6; 1 is the workspace's
 /// details, so there is no workspace yet. Started: their first login (the
 /// confirm link logs them in); last seen: their last login or setup save.
+/// UserId: their account, for deleting it.
 /// </summary>
 public record AdminUnfinishedSetup(
-    string Email, string? Name, int Step, int? WorkspaceId, string? WorkspaceName,
+    string UserId, string Email, string? Name, int Step, int? WorkspaceId, string? WorkspaceName,
     string? Phone, string? PhoneCode, DateTimeOffset? StartedAt, DateTimeOffset? LastSeenAt);
+
+/// <summary>Deleting an unfinished account: its email, as the admin saw it.</summary>
+public record DeleteUnfinishedRequest(string? Email);

@@ -199,25 +199,12 @@ public class AdminController(
             var gone = await db.Workspaces.Where(w => w.Id == id || w.MainWorkspaceId == id)
                 .Select(w => w.Id).ToListAsync(ct);
             await db.DeleteWorkspacesAsync(gone, ct);
-            if (!isBranch) await DeleteLoginAsync(owner, ct);
+            if (!isBranch) await db.DeleteLoginAsync(owner, ct);
             await all.CommitAsync(ct);
         }
         cache.Remove(CurrentWorkspace.CacheKey(owner));
         logger.LogWarning("Admin {AdminId} deleted workspace {WorkspaceId} and all its data", AdminId, id);
         return NoContent();
-    }
-
-    /// <summary>The owner's account, unless it is the admin's. Their email can sign up again.</summary>
-    async Task DeleteLoginAsync(string userId, CancellationToken ct)
-    {
-        var isAdmin = await db.UserRoles.AnyAsync(
-            r => r.UserId == userId && db.Roles.Any(role => role.Id == r.RoleId && role.Name == AdminAccount.Role), ct);
-        if (isAdmin) return;
-        await db.UserRoles.Where(r => r.UserId == userId).ExecuteDeleteAsync(ct);
-        await db.UserClaims.Where(c => c.UserId == userId).ExecuteDeleteAsync(ct);
-        await db.UserLogins.Where(l => l.UserId == userId).ExecuteDeleteAsync(ct);
-        await db.UserTokens.Where(t => t.UserId == userId).ExecuteDeleteAsync(ct);
-        await db.Users.Where(u => u.Id == userId).ExecuteDeleteAsync(ct); // with their sessions
     }
 
     ObjectResult Missing() => Problem(statusCode: 404, title: "This workspace no longer exists.");
