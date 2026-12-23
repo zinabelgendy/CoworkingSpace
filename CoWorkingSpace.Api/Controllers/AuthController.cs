@@ -248,13 +248,13 @@ public class AuthController(
         if (!user.EmailConfirmed)
             return Unauthorized("Confirm your email before logging in.");
 
-        var (token, expires) = await SignInAsync(user);
+        var (_, expires) = await SignInAsync(user);
         if (isAdmin)
         {
             abuseGuard.RecordAdminLogin(ClientIp, succeeded: true);
             logger.LogWarning("The admin logged in from {Ip}", ClientIp);
         }
-        return Ok(new AuthResponse(isAdmin ? null : token, user.Email!, expires, isAdmin, isAdmin ? null : user.Id));
+        return Ok(new AuthResponse(user.Email!, expires, isAdmin, isAdmin ? null : user.Id));
     }
 
     /// <summary>
@@ -341,8 +341,8 @@ public class AuthController(
                 return BadRequest(linked.Errors.Select(e => e.Description));
         }
 
-        var (token, expires) = await SignInAsync(user);
-        return Ok(new GoogleAuthResponse(token, user.Email!, expires, isNew, user.Id));
+        var (_, expires) = await SignInAsync(user);
+        return Ok(new GoogleAuthResponse(user.Email!, expires, isNew, user.Id));
     }
 
     async Task<IActionResult> FailedLogin(string email)

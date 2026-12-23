@@ -30,6 +30,14 @@ public sealed class AuthAbuseGuard(IConfiguration config, TimeProvider time)
 
     readonly Dictionary<string, (int Count, DateTimeOffset Last)> _adminFailures = [];
 
+    /// <summary>
+    /// Device ids come from the request, so anyone can send a new one each
+    /// time: what no longer counts is let go every few minutes, or the lists
+    /// would grow until the server runs out of memory.
+    /// </summary>
+    static readonly TimeSpan SweepEvery = TimeSpan.FromMinutes(5);
+    DateTimeOffset _nextSweep;
+
     int MaxRegistrationsPerIp => config.GetValue("Security:MaxRegistrationsPerIpPerDay", 3);
     int DistinctEmailsBeforeBlock => config.GetValue("Security:LoginDistinctEmailsBeforeBlock", 3);
 
@@ -63,6 +71,7 @@ public sealed class AuthAbuseGuard(IConfiguration config, TimeProvider time)
         email = email.Trim().ToLowerInvariant();
         lock (_lock)
         {
+            SweepIfDue(now);
             if (deviceId is not null &&
                 _deviceAccounts.TryGetValue(deviceId, out var linked) &&
                 now - linked.At < DeviceMemory &&
@@ -142,6 +151,7 @@ public sealed class AuthAbuseGuard(IConfiguration config, TimeProvider time)
         email = email.Trim().ToLowerInvariant();
         lock (_lock)
         {
+            SweepIfDue(now);
             var blocked = false;
             foreach (var key in Keys(deviceId, ip))
             {
@@ -161,6 +171,27 @@ public sealed class AuthAbuseGuard(IConfiguration config, TimeProvider time)
                     _blockedUntil[key] = now + LoginBlock;
             return blocked ? LoginBlock : null;
         }
+    }
+
+    /// <summary>Lets go of what no longer counts (call inside the lock).</summary>
+    void SweepIfDue(DateTimeOffset now)
+    {
+        if (now < _nextSweep) return;
+        _nextSweep = now + SweepEvery;
+        foreach (var list in _failedLogins.Values) list.RemoveAll(f => now - f.At > LoginWindow);
+        RemoveWhere(_failedLogins, list => list.Count == 0);
+        RemoveWhere(_blockedUntil, until => until <= now);
+        foreach (var list in _ipRegistrations.Values) list.RemoveAll(at => now - at >= RegistrationWindow);
+        RemoveWhere(_ipRegistrations, list => list.Count == 0);
+        RemoveWhere(_deviceAccounts, linked => now - linked.At >= DeviceMemory);
+        RemoveWhere(_pendingDevices, pending => now - pending.At >= DeviceMemory);
+        RemoveWhere(_adminFailures, failed => now - failed.Last >= AdminBlock);
+    }
+
+    static void RemoveWhere<T>(Dictionary<string, T> source, Func<T, bool> stale)
+    {
+        foreach (var key in source.Where(e => stale(e.Value)).Select(e => e.Key).ToList())
+            source.Remove(key);
     }
 
     static IEnumerable<string> Keys(string? deviceId, string ip)

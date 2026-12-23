@@ -12,6 +12,7 @@ using Microsoft.OpenApi;
 using System.Text;
 using System.IO.Compression;
 using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.Net.Http.Headers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -61,7 +62,11 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         ValidateLifetime = true,
         ValidateIssuerSigningKey = true,
         IssuerSigningKey = new SymmetricSecurityKey(
-            Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!))
+            Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!)),
+        // Only the algorithm TokenService signs with; any other is refused.
+        ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+        // An ended token stops working a minute after it ends, not five.
+        ClockSkew = TimeSpan.FromMinutes(1),
         };
         o.Events = new JwtBearerEvents
         {
@@ -199,6 +204,19 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseForwardedHeaders(); // first: everything after needs the real client address
+// API answers hold workspace data, and front desk computers are shared: no
+// browser or proxy may keep a copy. An endpoint that may be kept (the blog's
+// pictures) says so itself.
+app.Use((context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        if (!context.Response.Headers.ContainsKey(HeaderNames.CacheControl))
+            context.Response.Headers.CacheControl = "no-store";
+        return Task.CompletedTask;
+    });
+    return next(context);
+});
 app.UseExceptionHandler();
 // Empty 401/403/404/405 answers get a JSON problem body with a message.
 app.UseStatusCodePages();
