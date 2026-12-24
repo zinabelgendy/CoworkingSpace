@@ -12,4 +12,13 @@ public class Shift : WorkspaceRecord
     [Money, Precision(18, 4)] public decimal OpeningCash { get; set; }
     [Money, Precision(18, 4)] public decimal? ClosingCash { get; set; }
     [Money, Precision(18, 4)] public decimal? ExpectedCash { get; set; }
+
+    /// <summary>
+    /// Closed by the app at the workspace's closing time because nobody
+    /// answered "Still here?": its end is a guess, and its drawer wasn't counted.
+    /// </summary>
+    public bool AutoClosed { get; set; }
+
+    /// <summary>The closing time staff answered "Still working" for; the shift goes on past it.</summary>
+    public DateTimeOffset? KeptOpenPast { get; set; }
 }

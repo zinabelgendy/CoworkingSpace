@@ -809,6 +809,9 @@ namespace CoWorkingSpace.Api.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<bool>("AutoClosed")
+                        .HasColumnType("bit");
+
                     b.Property<decimal?>("ClosingCash")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
@@ -819,6 +822,9 @@ namespace CoWorkingSpace.Api.Migrations
                     b.Property<decimal?>("ExpectedCash")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateTimeOffset?>("KeptOpenPast")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<decimal>("OpeningCash")
                         .HasPrecision(18, 4)
