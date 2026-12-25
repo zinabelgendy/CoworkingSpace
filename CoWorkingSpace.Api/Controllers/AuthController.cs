@@ -42,6 +42,12 @@ public class AuthController(
     [EnableRateLimiting(RateLimits.AuthEmail)]
     public async Task<IActionResult> Register(RegisterRequest req)
     {
+        // Signed up before but never opened the email: start that sign-up
+        // again instead of saying the email is taken.
+        if (await users.FindByEmailAsync(req.Email) is { EmailConfirmed: false } unfinished &&
+            !await IsAdminAsync(unfinished))
+            return await RestartSignUp(unfinished, req.Password);
+
         var refusal = abuseGuard.CheckRegistration(DeviceId, ClientIp, req.Email);
         if (refusal is not null)
             return StatusCode(StatusCodes.Status403Forbidden, refusal);
@@ -56,6 +62,34 @@ public class AuthController(
         if (!roleResult.Succeeded)
             return BadRequest(roleResult.Errors.Select(e => e.Description));
 
+        return await SendSignUpEmail(user, restarted: false);
+    }
+
+    /// <summary>
+    /// The same email signs up again before confirming it. Nobody could log in
+    /// to this account yet, so the newest password counts. A changed password
+    /// also ends the links sent before it: only the newest email confirms it.
+    /// </summary>
+    async Task<IActionResult> RestartSignUp(ApplicationUser user, string password)
+    {
+        if (!await users.CheckPasswordAsync(user, password))
+        {
+            var token = await users.GeneratePasswordResetTokenAsync(user);
+            var changed = await users.ResetPasswordAsync(user, token, password);
+            if (!changed.Succeeded)
+                return BadRequest(changed.Errors.Select(e => e.Description));
+        }
+        // Wrong tries with the old password must not lock out the new one.
+        await users.ResetAccessFailedCountAsync(user);
+        await users.SetLockoutEndDateAsync(user, null);
+        if (!await users.IsInRoleAsync(user, "Owner"))
+            await users.AddToRoleAsync(user, "Owner");
+
+        return await SendSignUpEmail(user, restarted: true);
+    }
+
+    async Task<IActionResult> SendSignUpEmail(ApplicationUser user, bool restarted)
+    {
         try
         {
             await accountEmailService.SendConfirmationAsync(user);
@@ -67,7 +101,7 @@ public class AuthController(
                 "Your account was created, but the confirmation email could not be sent. Please retry using the resend-confirmation endpoint.");
         }
 
-        return Accepted(new { message = "Registration created. Confirm your email before logging in." });
+        return Accepted(new { message = "Registration created. Confirm your email before logging in.", restarted });
     }
 
     [HttpGet("confirm-email")]
@@ -165,7 +199,8 @@ public class AuthController(
     {
         var user = await users.FindByEmailAsync(req.Email);
         // Never for the admin: whoever reads that mailbox would get in.
-        if (user is not null && user.EmailConfirmed && !await IsAdminAsync(user))
+        // An unconfirmed email gets the link too: opening it proves the email.
+        if (user is not null && !await IsAdminAsync(user))
         {
             try
             {
@@ -179,7 +214,7 @@ public class AuthController(
             }
         }
 
-        return Ok(new { message = "If an account with that email exists and is verified, a password reset link will be sent." });
+        return Ok(new { message = "If an account with that email exists, a password reset link will be sent." });
     }
 
     [HttpPost("reset-password")]
@@ -187,7 +222,7 @@ public class AuthController(
     public async Task<IActionResult> ResetPassword(ResetPasswordRequest req)
     {
         var user = await users.FindByEmailAsync(req.Email);
-        if (user is null || !user.EmailConfirmed || await IsAdminAsync(user))
+        if (user is null || await IsAdminAsync(user))
             return BadRequest("The password reset link is invalid or expired.");
 
         string decodedToken;
@@ -203,6 +238,14 @@ public class AuthController(
         var result = await users.ResetPasswordAsync(user, decodedToken, req.NewPassword);
         if (!result.Succeeded)
             return BadRequest(result.Errors.Select(error => error.Description));
+
+        // The link was in their inbox, so the email is theirs.
+        if (!user.EmailConfirmed)
+        {
+            user.EmailConfirmed = true;
+            await users.UpdateAsync(user);
+            abuseGuard.RecordConfirmation(DeviceId, user.Email!);
+        }
 
         // A new password ends every login, in case the old one was stolen.
         await sessions.RevokeAllAsync(user.Id);
