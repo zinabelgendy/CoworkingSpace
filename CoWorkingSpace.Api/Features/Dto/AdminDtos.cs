@@ -31,7 +31,20 @@ public record AdminWorkspace(
     int? MainWorkspaceId,
     decimal? PaidPrice,
     decimal? RequestedPrice,
-    int? RequestedFreeMonths);
+    int? RequestedFreeMonths,
+    bool LeftOut);
+
+/// <summary>
+/// What one workspace pays, as the admin corrects it. PaidPrice: one payment;
+/// null: today's price. LeftOut: not in the money numbers and the graph.
+/// </summary>
+public record IncomeCorrection(
+    [Required] int? Id, [Range(0, 1_000_000)] decimal? PaidPrice, bool LeftOut);
+
+/// <summary>The plan a workspace was on from At until its next one.</summary>
+public record AdminPlanChange(
+    int WorkspaceId, DateTimeOffset At, SubscriptionPlan Plan, SubscriptionBilling? Billing,
+    decimal? PaidPrice, DateOnly? PaidUntil);
 
 /// <summary>
 /// What staff recorded about a workspace's customers: the same rows the

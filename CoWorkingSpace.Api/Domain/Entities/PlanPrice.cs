@@ -19,13 +19,26 @@ public class PlanPrice
     /// <summary>Months given free on top of the paid ones; 0: no offer.</summary>
     public int FreeMonths { get; set; }
 
-    /// <summary>The offer's last day; null: until the admin ends it.</summary>
+    /// <summary>Percent off <see cref="Price"/> while a sale runs; 0: no sale.</summary>
+    public int SalePercent { get; set; }
+
+    /// <summary>The last day of the sale and the free months; null: until the admin ends it.</summary>
     public DateOnly? OfferEndsOn { get; set; }
 
     public DateTimeOffset? UpdatedAt { get; set; }
 
+    bool OfferRunsOn(DateOnly today) => !(OfferEndsOn < today);
+
+    /// <summary>The percent off someone asking on <paramref name="today"/> gets.</summary>
+    public int SalePercentOn(DateOnly today) => SalePercent > 0 && OfferRunsOn(today) ? SalePercent : 0;
+
+    /// <summary>One payment asked for on <paramref name="today"/>: a sale's is in whole pounds.</summary>
+    public decimal PriceOn(DateOnly today) => SalePercentOn(today) is > 0 and var percent
+        ? Math.Max(1, Math.Round(Price * (100 - percent) / 100, 0, MidpointRounding.AwayFromZero))
+        : Price;
+
     /// <summary>The free months someone asking on <paramref name="today"/> gets.</summary>
-    public int FreeMonthsOn(DateOnly today) => FreeMonths > 0 && !(OfferEndsOn < today) ? FreeMonths : 0;
+    public int FreeMonthsOn(DateOnly today) => FreeMonths > 0 && OfferRunsOn(today) ? FreeMonths : 0;
 
     /// <summary>The prices on the website before the admin changed any.</summary>
     public static readonly PlanPrice[] Defaults =

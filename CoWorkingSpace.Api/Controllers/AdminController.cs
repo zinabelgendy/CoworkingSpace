@@ -60,6 +60,45 @@ public class AdminController(
         })];
     }
 
+    /// <summary>Every plan each workspace was on, oldest first: for the graph over time.</summary>
+    [HttpGet("history")]
+    public Task<List<AdminPlanChange>> History(CancellationToken ct) =>
+        db.PlanChanges.AsNoTracking().OrderBy(c => c.At).ThenBy(c => c.Id)
+            .Select(c => new AdminPlanChange(c.WorkspaceId, c.At, c.Plan, c.Billing, c.PaidPrice, c.PaidUntil))
+            .ToListAsync(ct);
+
+    /// <summary>
+    /// Corrects what workspaces on a paid plan pay, and which ones count in
+    /// the money numbers. All of them or none. A price is corrected from the
+    /// day it started, so the graph's past is right too.
+    /// </summary>
+    [HttpPut("income")]
+    public async Task<ActionResult<List<AdminWorkspace>>> CorrectIncome(List<IncomeCorrection> all, CancellationToken ct)
+    {
+        var ids = all.Select(c => c.Id!.Value).ToList();
+        if (ids.Distinct().Count() != ids.Count) return Problem(statusCode: 400, title: "Each workspace once.");
+        var found = await db.Workspaces.Where(w => ids.Contains(w.Id)).ToDictionaryAsync(w => w.Id, ct);
+        if (found.Count != ids.Count) return Missing();
+        if (found.Values.Any(w => w.MainWorkspaceId is not null || w.SubscriptionPlan == SubscriptionPlan.Free))
+            return Problem(statusCode: 400, title: "Only a workspace on a paid plan pays.");
+        foreach (var correction in all)
+        {
+            var workspace = found[correction.Id!.Value];
+            workspace.LeftOutOfIncome = correction.LeftOut;
+            if (workspace.PaidPrice == correction.PaidPrice) continue;
+            workspace.PaidPrice = correction.PaidPrice;
+            var running = await db.PlanChanges.Where(c => c.WorkspaceId == workspace.Id)
+                .OrderByDescending(c => c.At).ThenByDescending(c => c.Id).FirstOrDefaultAsync(ct);
+            if (running is null) db.PlanChanges.Add(PlanChange.Of(workspace, time.GetUtcNow()));
+            else running.PaidPrice = correction.PaidPrice;
+        }
+        await db.SaveChangesAsync(ct);
+        foreach (var workspace in found.Values) cache.Remove(CurrentWorkspace.CacheKey(workspace.OwnerUserId));
+        logger.LogWarning("Admin {AdminId} corrected the income: {Corrections}", AdminId,
+            string.Join(", ", all.Select(c => $"{c.Id} {c.PaidPrice}{(c.LeftOut ? " left out" : "")}")));
+        return await Load(null, ct);
+    }
+
     /// <summary>Everything staff recorded about this workspace's customers.</summary>
     [HttpGet("{id:int}/records")]
     public async Task<ActionResult<AdminWorkspaceRecords>> Records(int id, CancellationToken ct)
@@ -92,7 +131,7 @@ public class AdminController(
         var samePrice = workspace.SubscriptionPlan == req.Plan && workspace.SubscriptionBilling == billing;
         workspace.PaidPrice = !paid ? null
             : samePrice && workspace.PaidPrice is { } price ? price
-            : (await pricing.OfAsync(req.Plan!.Value, billing!.Value, ct)).Price;
+            : await pricing.TodayAsync(req.Plan!.Value, billing!.Value, ct);
         workspace.SubscribedOn = paid
             ? req.SubscribedOn ?? kept ?? SubscriptionRules.Today(time.GetUtcNow())
             : null;
@@ -100,6 +139,7 @@ public class AdminController(
         workspace.SubscriptionBilling = billing;
         workspace.PaidUntil = paid ? req.PaidUntil : null;
         workspace.ForgetRequest();
+        db.PlanChanges.Add(PlanChange.Of(workspace, time.GetUtcNow()));
         await db.SaveChangesAsync(ct);
         cache.Remove(CurrentWorkspace.CacheKey(workspace.OwnerUserId));
         logger.LogWarning("Admin {AdminId} changed workspace {WorkspaceId} to plan {Plan}, {Billing}, paid until {PaidUntil}",
@@ -120,9 +160,10 @@ public class AdminController(
         if (workspace.RequestedPlan is not { } plan)
             return Problem(statusCode: 409, title: "This workspace isn't asking for a plan now.");
         // Asked before prices were kept: today's price.
-        workspace.RequestedPrice ??= (await pricing.OfAsync(
-            plan, workspace.RequestedBilling ?? SubscriptionBilling.Monthly, ct)).Price;
+        workspace.RequestedPrice ??= await pricing.TodayAsync(
+            plan, workspace.RequestedBilling ?? SubscriptionBilling.Monthly, ct);
         workspace.EnableRequestedPlan(time.GetUtcNow());
+        db.PlanChanges.Add(PlanChange.Of(workspace, time.GetUtcNow()));
         await db.SaveChangesAsync(ct);
         cache.Remove(CurrentWorkspace.CacheKey(workspace.OwnerUserId));
         logger.LogWarning("Admin {AdminId} enabled plan {Plan}, {Billing} for workspace {WorkspaceId}, paid until {PaidUntil}",
@@ -142,6 +183,7 @@ public class AdminController(
         if (req.RequestedPlan == SubscriptionPlan.Free)
             return Problem(statusCode: 400, title: "Nobody asks for the free plan.");
         var now = time.GetUtcNow();
+        var before = PlanChange.Of(workspace, now);
         workspace.Restore(
             (req.Plan!.Value, req.Billing, req.SubscribedOn, req.PaidUntil, req.PaidPrice),
             req.RequestedPlan is { } asked
@@ -150,6 +192,11 @@ public class AdminController(
             req.BlockedAt is { } blockedAt
                 ? (blockedAt, string.IsNullOrWhiteSpace(req.BlockNote) ? null : req.BlockNote.Trim())
                 : null);
+        // A block or unblock undone changes no plan.
+        var after = PlanChange.Of(workspace, now);
+        if ((before.Plan, before.Billing, before.PaidPrice, before.PaidUntil)
+            != (after.Plan, after.Billing, after.PaidPrice, after.PaidUntil))
+            db.PlanChanges.Add(after);
         await db.SaveChangesAsync(ct);
         cache.Remove(CurrentWorkspace.CacheKey(workspace.OwnerUserId));
         logger.LogWarning("Admin {AdminId} undid a change of workspace {WorkspaceId}: plan {Plan}, paid until {PaidUntil}, {Blocked}",
@@ -247,7 +294,7 @@ public class AdminController(
                 w.SubscriptionPlan, w.SubscriptionBilling, w.SubscribedOn, w.PaidUntil,
                 w.RequestedPlan, w.RequestedBilling, w.RequestedAt,
                 w.BlockedAt, w.BlockNote, w.MainWorkspaceId,
-                w.PaidPrice, w.RequestedPrice, w.RequestedFreeMonths);
+                w.PaidPrice, w.RequestedPrice, w.RequestedFreeMonths, w.LeftOutOfIncome);
         }).ToList();
     }
 

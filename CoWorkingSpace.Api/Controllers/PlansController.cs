@@ -37,7 +37,7 @@ public class AdminPlansController(PlanPricing pricing, ILogger<AdminPlansControl
     {
         await pricing.SaveAsync(prices, ct);
         logger.LogWarning("Admin changed the plan prices: {Prices}",
-            string.Join(", ", prices.Select(p => $"{p.Plan} {p.Billing} {p.Price} +{p.FreeMonths} free")));
+            string.Join(", ", prices.Select(p => $"{p.Plan} {p.Billing} {p.Price} -{p.SalePercent}% +{p.FreeMonths} free")));
         return await pricing.ForAdminAsync(ct);
     }
 }

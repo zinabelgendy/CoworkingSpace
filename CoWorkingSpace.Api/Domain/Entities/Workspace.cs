@@ -38,6 +38,11 @@ public class Workspace
     [JsonIgnore] public DateOnly? PaidUntil { get; set; }
     /// <summary>One payment of the plan they are on, kept until they renew.</summary>
     [JsonIgnore] public decimal? PaidPrice { get; set; }
+    /// <summary>
+    /// Left out of the admin's money numbers and graph: a test workspace, or
+    /// one that doesn't really pay.
+    /// </summary>
+    [JsonIgnore] public bool LeftOutOfIncome { get; set; }
     /// <summary>The plan the owner asked for, until the admin enables one.</summary>
     [JsonIgnore] public SubscriptionPlan? RequestedPlan { get; set; }
     [JsonIgnore] public SubscriptionBilling? RequestedBilling { get; set; }
@@ -59,8 +64,9 @@ public class Workspace
     {
         RequestedPlan = price.Plan;
         RequestedBilling = price.Billing;
-        RequestedPrice = price.Price;
-        RequestedFreeMonths = price.FreeMonthsOn(SubscriptionRules.Today(now));
+        var today = SubscriptionRules.Today(now);
+        RequestedPrice = price.PriceOn(today);
+        RequestedFreeMonths = price.FreeMonthsOn(today);
         RequestedAt = now;
     }
 

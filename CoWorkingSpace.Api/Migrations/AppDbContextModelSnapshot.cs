@@ -642,6 +642,43 @@ namespace CoWorkingSpace.Api.Migrations
                     b.ToTable("Plans");
                 });
 
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.PlanChange", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Billing")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<decimal?>("PaidPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly?>("PaidUntil")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Plan")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "At");
+
+                    b.ToTable("PlanChanges");
+                });
+
             modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.PlanPrice", b =>
                 {
                     b.Property<string>("Plan")
@@ -662,6 +699,9 @@ namespace CoWorkingSpace.Api.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int>("SalePercent")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -675,28 +715,32 @@ namespace CoWorkingSpace.Api.Migrations
                             Plan = "Plus",
                             Billing = "Monthly",
                             FreeMonths = 0,
-                            Price = 999m
+                            Price = 999m,
+                            SalePercent = 0
                         },
                         new
                         {
                             Plan = "Plus",
                             Billing = "Yearly",
                             FreeMonths = 0,
-                            Price = 9990m
+                            Price = 9990m,
+                            SalePercent = 0
                         },
                         new
                         {
                             Plan = "Pro",
                             Billing = "Monthly",
                             FreeMonths = 0,
-                            Price = 1999m
+                            Price = 1999m,
+                            SalePercent = 0
                         },
                         new
                         {
                             Plan = "Pro",
                             Billing = "Yearly",
                             FreeMonths = 0,
-                            Price = 19990m
+                            Price = 19990m,
+                            SalePercent = 0
                         });
                 });
 
@@ -1211,6 +1255,9 @@ namespace CoWorkingSpace.Api.Migrations
                     b.Property<bool>("EveryDaySameHours")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("LeftOutOfIncome")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("MainWorkspaceId")
                         .HasColumnType("int");
 
@@ -1651,6 +1698,15 @@ namespace CoWorkingSpace.Api.Migrations
                         .WithMany("OpeningHours")
                         .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.PlanChange", b =>
+                {
+                    b.HasOne("CoWorkingSpace.Api.Domain.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

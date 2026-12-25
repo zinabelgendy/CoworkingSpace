@@ -18,6 +18,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<VirtualService> VirtualServices => Set<VirtualService>();
     public DbSet<Plan> Plans => Set<Plan>();
     public DbSet<PlanPrice> PlanPrices => Set<PlanPrice>();
+    public DbSet<PlanChange> PlanChanges => Set<PlanChange>();
     public DbSet<OpeningHour> OpeningHours => Set<OpeningHour>();
 
     // The website's blog, written by the admin
@@ -94,6 +95,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         // avoids SQL Server "multiple cascade paths" errors
         foreach (var fk in b.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
             fk.DeleteBehavior = DeleteBehavior.Restrict;
+
+        // What each workspace was on, over time; goes with its workspace.
+        b.Entity<PlanChange>(e =>
+        {
+            e.HasOne<Workspace>().WithMany().HasForeignKey(c => c.WorkspaceId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(c => new { c.WorkspaceId, c.At });
+        });
 
         // ---- Synced records -------------------------------------------------
         // References between records (visit → customer …) are plain indexed
