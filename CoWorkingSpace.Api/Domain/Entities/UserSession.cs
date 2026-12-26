@@ -13,4 +13,14 @@ public class UserSession
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
+
+    /// <summary>
+    /// The login of a front desk computer: it lasts longer and is renewed
+    /// while the app is open there, as staff only have PINs. The last time
+    /// it was renewed; null for every other login.
+    /// </summary>
+    public DateTimeOffset? FrontDeskSeenAt { get; set; }
+
+    /// <summary>The place (main workspace or branch) that front desk shows.</summary>
+    public int? FrontDeskWorkspaceId { get; set; }
 }

@@ -53,6 +53,43 @@ public class AuthSessions(AppDbContext db, IMemoryCache cache, TimeProvider time
         return (tokens.Create(user, roles, session.Id, expires), expires);
     }
 
+    /// <summary>
+    /// Makes this login a front desk computer's, or renews it: 30 days from
+    /// now. Null when the login has ended meanwhile: an ended one never
+    /// comes back.
+    /// </summary>
+    public async Task<(string Token, DateTimeOffset ExpiresAt)?> KeepFrontDeskAsync(
+        ApplicationUser user, IList<string> roles, Guid sessionId, int workspaceId, string? deviceId)
+    {
+        var now = time.GetUtcNow();
+        var expires = now.AddDays(config.GetValue("Auth:FrontDeskDays", 30));
+        var kept = await db.UserSessions
+            .Where(s => s.Id == sessionId && s.UserId == user.Id && s.RevokedAt == null && s.ExpiresAt > now)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.ExpiresAt, expires)
+                .SetProperty(x => x.FrontDeskSeenAt, now)
+                .SetProperty(x => x.FrontDeskWorkspaceId, workspaceId));
+        if (kept == 0) return null;
+
+        // The same browser logged in again: its login from before is not
+        // another computer.
+        if (deviceId is not null)
+        {
+            var before = await FrontDesks(user.Id)
+                .Where(s => s.DeviceId == deviceId && s.Id != sessionId).Select(s => s.Id).ToListAsync();
+            foreach (var id in before) await RevokeAsync(id);
+        }
+        return (tokens.Create(user, roles, sessionId, expires), expires);
+    }
+
+    /// <summary>The owner's front desk computers that are signed in.</summary>
+    public IQueryable<UserSession> FrontDesks(string userId)
+    {
+        var now = time.GetUtcNow();
+        return db.UserSessions.AsNoTracking().Where(s =>
+            s.UserId == userId && s.FrontDeskSeenAt != null && s.RevokedAt == null && s.ExpiresAt > now);
+    }
+
     public async Task<bool> IsActiveAsync(Guid sessionId)
     {
         var key = Key(sessionId);

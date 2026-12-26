@@ -979,6 +979,12 @@ namespace CoWorkingSpace.Api.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset?>("FrontDeskSeenAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("FrontDeskWorkspaceId")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("datetimeoffset");
 
