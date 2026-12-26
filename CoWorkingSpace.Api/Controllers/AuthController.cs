@@ -264,7 +264,7 @@ public class AuthController(
 
         var user = await users.FindByEmailAsync(req.Email);
         if (user is null)
-            return await FailedLogin(req.Email);
+            return await FailedLogin(req.Email, "No account uses this email.");
 
         // 5 wrong passwords in a row lock this account for 5 minutes (see
         // Program.cs); for the admin they lock the address they came from.
@@ -388,14 +388,19 @@ public class AuthController(
         return Ok(new GoogleAuthResponse(user.Email!, expires, isNew, user.Id));
     }
 
-    async Task<IActionResult> FailedLogin(string email)
+    /// <summary>
+    /// An unknown email is told apart from a wrong password, so a mistyped one
+    /// is noticed (the owner's choice). What stops someone from looking up
+    /// many emails is the limit on different ones in RecordFailedLogin. The
+    /// app reads "No account": keep those words.
+    /// </summary>
+    async Task<IActionResult> FailedLogin(string email, string why = "Wrong email or password.")
     {
-        // Same answer for unknown emails and wrong passwords.
         await Task.Delay(Random.Shared.Next(150, 350));
         if (abuseGuard.RecordFailedLogin(DeviceId, ClientIp, email) is { } block)
             return TooManyRequests(
                 "Too many sign-in attempts with different emails. Try again in 10 minutes.", block);
-        return Unauthorized("Wrong email or password.");
+        return Unauthorized(why);
     }
 
     /// <summary>Starts a server session and sets the HttpOnly login cookie.</summary>
