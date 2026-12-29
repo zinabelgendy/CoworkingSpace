@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Threading.RateLimiting;
+using CoWorkingSpace.Api.Features.Visitors;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace CoWorkingSpace.Api.Common;
@@ -41,12 +42,17 @@ public static class RateLimits
         {
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-            o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(http =>
-                http.User.FindFirstValue(ClaimTypes.NameIdentifier) is { } userId
+            var owners = PartitionedRateLimiter.Create<HttpContext, string>(http =>
+                // The visitor app has its own (VisitorLimits).
+                VisitorLimits.Covers(http) ? RateLimitPartition.GetNoLimiter("visitors")
+                : http.User.FindFirstValue(ClaimTypes.NameIdentifier) is { } userId
                     // One owner's devices together: 300 at once, 20 a second after that.
                     ? Bucket($"user:{userId}", burst: 300, refill: 20, every: TimeSpan.FromSeconds(1))
                     // Not signed in: 60 at once, 5 a second after that.
                     : Bucket($"ip:{ClientIp(http)}", burst: 60, refill: 5, every: TimeSpan.FromSeconds(1)));
+            o.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+                owners, VisitorLimits.PerPhone(), VisitorLimits.PerAddress());
+            VisitorLimits.AddPolicies(o);
 
             o.AddPolicy(AuthEmail, http =>
                 Bucket(ClientIp(http), burst: 5, refill: 1, every: TimeSpan.FromMinutes(2)));
@@ -69,7 +75,7 @@ public static class RateLimits
             };
         });
 
-    static RateLimitPartition<string> Bucket(string key, int burst, int refill, TimeSpan every) =>
+    internal static RateLimitPartition<string> Bucket(string key, int burst, int refill, TimeSpan every) =>
         RateLimitPartition.GetTokenBucketLimiter(key, _ => new TokenBucketRateLimiterOptions
         {
             TokenLimit = burst,
@@ -81,6 +87,6 @@ public static class RateLimits
     static string UserOf(HttpContext http) =>
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ClientIp(http);
 
-    static string ClientIp(HttpContext http) =>
+    internal static string ClientIp(HttpContext http) =>
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 }

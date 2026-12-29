@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CoWorkingSpace.Api.Domain.Entities;
+using CoWorkingSpace.Api.Features.Visitors.Entities;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -46,6 +47,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     // Logins
     public DbSet<UserSession> UserSessions => Set<UserSession>();
 
+    // The visitor app (Features/Visitors)
+    public DbSet<Listing> Listings => Set<Listing>();
+    public DbSet<SpaceListing> SpaceListings => Set<SpaceListing>();
+    public DbSet<SearchArea> SearchAreas => Set<SearchArea>();
+    public DbSet<Visitor> Visitors => Set<Visitor>();
+    public DbSet<VisitorSession> VisitorSessions => Set<VisitorSession>();
+    public DbSet<LoginCode> LoginCodes => Set<LoginCode>();
+    public DbSet<SavedWorkspace> SavedWorkspaces => Set<SavedWorkspace>();
+    public DbSet<Hold> Holds => Set<Hold>();
+    public DbSet<AppBooking> AppBookings => Set<AppBooking>();
+    public DbSet<VisitorMessage> VisitorMessages => Set<VisitorMessage>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder b)
     {
         b.Properties<decimal>().HavePrecision(18, 2);
@@ -64,6 +77,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         b.Properties<SubscriptionPlan>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<WhatsAppMessageStatus>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<SubscriptionBilling>().HaveConversion<string>().HaveMaxLength(20);
+        VisitorModel.Conventions(b);
     }
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -181,6 +195,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne<ApplicationUser>().WithMany().HasForeignKey(s => s.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        VisitorModel.Configure(b);
     }
 
     static void Record<T>(ModelBuilder b, Action<EntityTypeBuilder<T>> configure)

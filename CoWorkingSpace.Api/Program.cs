@@ -3,6 +3,7 @@ using CoWorkingSpace.Api.Data;
 using CoWorkingSpace.Api.Domain.Entities;
 using CoWorkingSpace.Api.Features.Interfaces;
 using CoWorkingSpace.Api.Features.Services;
+using CoWorkingSpace.Api.Features.Visitors;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
@@ -117,6 +118,7 @@ builder.Services.AddScoped<IAccountEmailService, AccountEmailService>();
 builder.Services.AddSingleton(_ => LocationCatalog.Load(
     Path.Combine(builder.Environment.ContentRootPath, "Data", "location-catalog.json")));
 builder.Services.AddCoWorkingServices();
+builder.Services.AddVisitors(builder.Configuration, builder.Environment);
 builder.Services.AddControllers().AddJsonOptions(o =>
     // Leave out empty fields: smaller answers (the app reads a missing field as null).
     o.JsonSerializerOptions.DefaultIgnoreCondition =
@@ -222,7 +224,7 @@ app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseHttpsRedirection();
 // Login answers carry tokens: never compress them (BREACH attack).
-app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api/auth"),
+app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api/auth") && !VisitorFeature.IsSessionStart(ctx),
     branch => branch.UseResponseCompression());
 app.UseCors("Frontend");
 app.UseAuthentication();
