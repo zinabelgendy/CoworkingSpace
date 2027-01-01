@@ -37,4 +37,10 @@ public class WorkspaceSettings
     [Range(0, 600)] public int OvertimeFreeMinutes { get; set; } = 10;
     /// <summary>Price per hour for extra time (0 = the place's own price).</summary>
     [Range(typeof(decimal), "0", "1000000")] public decimal OvertimeHourlyRate { get; set; }
+
+    /// <summary>Who can change when someone came in or left.</summary>
+    public ChangeTimes ChangeTimes { get; set; } = ChangeTimes.Staff;
+
+    /// <summary>Who can add a visit that began earlier today.</summary>
+    public AddPastVisits AddPastVisits { get; set; } = AddPastVisits.Staff;
 }

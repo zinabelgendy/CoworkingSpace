@@ -13,6 +13,9 @@ public class MoneyEntry : WorkspaceRecord
     [MaxLength(500)] public string? Description { get; set; }
     [MaxLength(64)] public string? CustomerId { get; set; }
     [MaxLength(64)] public string? BillId { get; set; }
+    /// <summary>The visit or the booking it was paid for.</summary>
+    [MaxLength(64)] public string? VisitId { get; set; }
+    [MaxLength(64)] public string? BookingId { get; set; }
     [MaxLength(40)] public string? PaymentMethod { get; set; }
     public bool FromDrawer { get; set; }
     [MaxLength(60)] public string? Category { get; set; }

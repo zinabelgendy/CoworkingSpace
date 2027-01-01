@@ -368,6 +368,74 @@ namespace CoWorkingSpace.Api.Migrations
                     b.ToTable("Bookings");
                 });
 
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.ChangeLogEntry", b =>
+                {
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("BookingId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("By")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("CustomerId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Fields")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<decimal?>("PriceAfter")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal?>("PriceBefore")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("ShiftId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("VisitId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("WorkspaceId", "Id");
+
+                    b.HasIndex("WorkspaceId", "At");
+
+                    b.ToTable("ChangeLog");
+                });
+
             modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.Customer", b =>
                 {
                     b.Property<int>("WorkspaceId")
@@ -527,6 +595,10 @@ namespace CoWorkingSpace.Api.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<string>("BookingId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<string>("Category")
                         .HasMaxLength(60)
                         .HasColumnType("nvarchar(60)");
@@ -573,6 +645,10 @@ namespace CoWorkingSpace.Api.Migrations
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("VisitId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.HasKey("WorkspaceId", "Id");
 
@@ -1087,6 +1163,10 @@ namespace CoWorkingSpace.Api.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<decimal>("Owed")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
                     b.Property<string>("PaymentMethod")
                         .HasMaxLength(40)
                         .HasColumnType("nvarchar(40)");
@@ -1350,11 +1430,25 @@ namespace CoWorkingSpace.Api.Migrations
                     b.Property<int>("WorkspaceId")
                         .HasColumnType("int");
 
+                    b.Property<string>("AddPastVisits")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Staff");
+
                     b.Property<bool>("AskOpeningCash")
                         .HasColumnType("bit");
 
                     b.Property<bool>("AttachInvoice")
                         .HasColumnType("bit");
+
+                    b.Property<string>("ChangeTimes")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Staff");
 
                     b.Property<bool>("ChargeOnMove")
                         .HasColumnType("bit");
@@ -1663,6 +1757,15 @@ namespace CoWorkingSpace.Api.Migrations
                 });
 
             modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.Booking", b =>
+                {
+                    b.HasOne("CoWorkingSpace.Api.Domain.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoWorkingSpace.Api.Domain.Entities.ChangeLogEntry", b =>
                 {
                     b.HasOne("CoWorkingSpace.Api.Domain.Entities.Workspace", null)
                         .WithMany()

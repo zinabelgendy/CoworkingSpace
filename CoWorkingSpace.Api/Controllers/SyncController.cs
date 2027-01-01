@@ -19,6 +19,7 @@ public record WorkspaceSnapshot(
     List<CustomerQuestion> Questions,
     List<QuestionResponse> QuestionResponses,
     List<Shift> Shifts,
+    List<ChangeLogEntry> ChangeLog,
     WorkspaceSettings Settings,
     DateTimeOffset ServerTime);
 
@@ -46,6 +47,7 @@ public class SyncController(AppDbContext db, ICurrentWorkspace workspace, TimePr
             await All(db.Questions, id, ct),
             await All(db.QuestionResponses, id, ct),
             await All(db.Shifts, id, ct),
+            await All(db.ChangeLog, id, ct),
             await SettingsFor(db, id, ct),
             time.GetUtcNow());
     }

@@ -57,6 +57,7 @@ public record AdminWorkspaceRecords(
     List<MoneyEntry> MoneyEntries,
     List<CustomerQuestion> Questions,
     List<QuestionResponse> QuestionResponses,
+    List<ChangeLogEntry> ChangeLog,
     JsonNode? Setup);
 
 /// <summary>

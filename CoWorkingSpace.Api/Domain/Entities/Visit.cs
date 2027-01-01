@@ -15,6 +15,8 @@ public class Visit : WorkspaceRecord, IValidatableObject
     [Money, Precision(18, 4)] public decimal Amount { get; set; }
     [MaxLength(40)] public string? PaymentMethod { get; set; }
     public bool IsPaid { get; set; }
+    /// <summary>The part of Amount they left without paying.</summary>
+    [Money, Precision(18, 4)] public decimal Owed { get; set; }
     public DateTimeOffset? EndsAt { get; set; }
     [Range(1, 10000)] public int People { get; set; } = 1;
     public bool CoveredByPlan { get; set; }

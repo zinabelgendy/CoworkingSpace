@@ -159,3 +159,8 @@ public class QuestionResponsesController(AppDbContext db, ICurrentWorkspace ws, 
 [Route("api/shifts")]
 public class ShiftsController(AppDbContext db, ICurrentWorkspace ws, TimeProvider time)
     : RecordsController<Shift>(db, ws, time);
+
+/// <summary>What staff changed on visits and bookings. Undo removes its entry.</summary>
+[Route("api/change-log")]
+public class ChangeLogController(AppDbContext db, ICurrentWorkspace ws, TimeProvider time)
+    : RecordsController<ChangeLogEntry>(db, ws, time);
