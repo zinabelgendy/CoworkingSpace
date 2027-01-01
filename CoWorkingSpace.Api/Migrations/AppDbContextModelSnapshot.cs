@@ -1178,6 +1178,9 @@ namespace CoWorkingSpace.Api.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
 
+                    b.Property<DateTimeOffset?>("PriceUntil")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("SpaceName")
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
