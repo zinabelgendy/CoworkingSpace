@@ -64,6 +64,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         b.Properties<LinkEvery>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<ChangeTimes>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<AddPastVisits>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<ClashHandling>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<SubscriptionPlan>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<WhatsAppMessageStatus>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<SubscriptionBilling>().HaveConversion<string>().HaveMaxLength(20);
@@ -136,6 +137,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Guests).AsJson();
             e.Property(x => x.SkippedDays).AsJson();
             e.Property(x => x.Dates).AsJson();
+            e.Property(x => x.SessionChanges!).AsJson();
         });
         Record<WorkspaceTask>(b, e => e.HasIndex(t => new { t.WorkspaceId, t.DueAt }));
         Record<Product>(b, e => e.HasIndex(p => new { p.WorkspaceId, p.Name }));
@@ -164,6 +166,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             // Workspaces from before the setting: staff can, as until now.
             e.Property(s => s.ChangeTimes).HasDefaultValue(ChangeTimes.Staff);
             e.Property(s => s.AddPastVisits).HasDefaultValue(AddPastVisits.Staff);
+            e.Property(s => s.ClashHandling).HasDefaultValue(ClashHandling.Both);
+            // Without a sentinel, EF would read "off" on a new row as "not set".
+            e.Property(s => s.StaffSeeDayLog).HasDefaultValue(true).HasSentinel(true);
         });
 
         b.Entity<WorkspaceSetup>(e =>

@@ -43,4 +43,10 @@ public class WorkspaceSettings
 
     /// <summary>Who can add a visit that began earlier today.</summary>
     public AddPastVisits AddPastVisits { get; set; } = AddPastVisits.Staff;
+
+    /// <summary>Staff have the Day log at the front desk (the owner always does).</summary>
+    public bool StaffSeeDayLog { get; set; } = true;
+
+    /// <summary>What to offer for a day of a long-term booking that is taken.</summary>
+    public ClashHandling ClashHandling { get; set; } = ClashHandling.Both;
 }

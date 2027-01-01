@@ -327,6 +327,10 @@ namespace CoWorkingSpace.Api.Migrations
                     b.Property<int>("People")
                         .HasColumnType("int");
 
+                    b.Property<string>("SessionChanges")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("SkippedDays")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -1459,6 +1463,13 @@ namespace CoWorkingSpace.Api.Migrations
                     b.Property<bool>("ChargeOvertime")
                         .HasColumnType("bit");
 
+                    b.Property<string>("ClashHandling")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Both");
+
                     b.Property<string>("InvoiceFooter")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -1512,6 +1523,11 @@ namespace CoWorkingSpace.Api.Migrations
 
                     b.Property<bool>("ShowExpectedCashAtClose")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("StaffSeeDayLog")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("TaxNumber")
                         .IsRequired()
