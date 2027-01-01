@@ -24,10 +24,12 @@ public sealed class RecentChanges
     readonly string _run = Guid.NewGuid().ToString("N")[..8];
     readonly ConcurrentDictionary<int, Log> _logs = new();
 
-    public void Add<T>(int workspaceId, string id) where T : WorkspaceRecord =>
-        LogOf(workspaceId).Add(new(typeof(T), id));
+    /// <param name="device">The open app that saved it, when it said so.</param>
+    public void Add<T>(int workspaceId, string id, string? device = null) where T : WorkspaceRecord =>
+        LogOf(workspaceId).Add(new(new(typeof(T), id), device));
 
-    public void AddSettings(int workspaceId) => LogOf(workspaceId).Add(new(typeof(WorkspaceSettings), ""));
+    public void AddSettings(int workspaceId) =>
+        LogOf(workspaceId).Add(new(new(typeof(WorkspaceSettings), ""), Device: null));
 
     /// <summary>More changed than is worth listing: every screen loads everything again.</summary>
     public void Forget(int workspaceId) => LogOf(workspaceId).Forget();
@@ -39,13 +41,34 @@ public sealed class RecentChanges
     /// </summary>
     public (string Stamp, ChangedRecords? Changed) Read(int workspaceId, string? since)
     {
-        var start = $"{_run}.{workspaceId}.";
-        long? known = since is not null && since.StartsWith(start, StringComparison.Ordinal)
-            && long.TryParse(since.AsSpan(start.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+        var (last, changed) = LogOf(workspaceId).Since(NumberIn(workspaceId, since));
+        return (
+            string.Create(CultureInfo.InvariantCulture, $"{StartOf(workspaceId)}{last}"),
+            changed is null ? null : new ChangedRecords(changed.Select(c => c.Key)));
+    }
+
+    /// <summary>
+    /// Whether anyone but <paramref name="device"/> saved or deleted a record
+    /// of these <paramref name="types"/> after <paramref name="since"/>. True
+    /// as well when that isn't known.
+    /// </summary>
+    public bool SavedElsewhere(int workspaceId, string? since, string? device, params Type[] types)
+    {
+        var (_, changed) = LogOf(workspaceId).Since(NumberIn(workspaceId, since));
+        return changed is null
+            || changed.Any(c => types.Contains(c.Key.Type) && (c.Device is null || c.Device != device));
+    }
+
+    string StartOf(int workspaceId) => $"{_run}.{workspaceId}.";
+
+    /// <summary>The number in a stamp of this run and workspace; null for any other.</summary>
+    long? NumberIn(int workspaceId, string? stamp)
+    {
+        var start = StartOf(workspaceId);
+        return stamp is not null && stamp.StartsWith(start, StringComparison.Ordinal)
+            && long.TryParse(stamp.AsSpan(start.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
                 ? number
                 : null;
-        var (last, changed) = LogOf(workspaceId).Since(known);
-        return (string.Create(CultureInfo.InvariantCulture, $"{start}{last}"), changed);
     }
 
     Log LogOf(int workspaceId) => _logs.GetOrAdd(workspaceId, _ => new Log());
@@ -53,16 +76,16 @@ public sealed class RecentChanges
     sealed class Log
     {
         readonly Lock _lock = new();
-        readonly Queue<RecordKey> _keys = new();
+        readonly Queue<Change> _changes = new();
         long _last;
 
-        public void Add(RecordKey key)
+        public void Add(Change change)
         {
             lock (_lock)
             {
                 _last++;
-                _keys.Enqueue(key);
-                if (_keys.Count > Kept) _keys.Dequeue();
+                _changes.Enqueue(change);
+                if (_changes.Count > Kept) _changes.Dequeue();
             }
         }
 
@@ -71,21 +94,23 @@ public sealed class RecentChanges
             lock (_lock)
             {
                 _last++;
-                _keys.Clear();
+                _changes.Clear();
             }
         }
 
-        public (long Last, ChangedRecords? Changed) Since(long? known)
+        public (long Last, List<Change>? Changed) Since(long? known)
         {
             lock (_lock)
             {
                 var missed = _last - known;
-                return missed is null or < 0 || missed > _keys.Count
+                return missed is null or < 0 || missed > _changes.Count
                     ? (_last, null)
-                    : (_last, new ChangedRecords(_keys.Skip(_keys.Count - (int)missed.Value)));
+                    : (_last, [.. _changes.Skip(_changes.Count - (int)missed.Value)]);
             }
         }
     }
+
+    readonly record struct Change(RecordKey Key, string? Device);
 }
 
 public readonly record struct RecordKey(Type Type, string Id);

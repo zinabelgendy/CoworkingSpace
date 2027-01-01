@@ -1,3 +1,4 @@
+using CoWorkingSpace.Api.Common;
 using CoWorkingSpace.Api.Data;
 using CoWorkingSpace.Api.Domain.Entities;
 using CoWorkingSpace.Api.Features.Interfaces;
@@ -98,7 +99,8 @@ public abstract class RecordsController<T>(
         Task.CompletedTask;
 
     /// <summary>Open screens take the record away at their next look.</summary>
-    protected virtual void TellOthersDeleted(int workspaceId, string id) => changes.Add<T>(workspaceId, id);
+    protected virtual void TellOthersDeleted(int workspaceId, string id) =>
+        changes.Add<T>(workspaceId, id, SavingDevice.Of(Request));
 
     /// <summary>Fills in what the app that sent the record doesn't know of yet.</summary>
     protected virtual void Complete(T record, T? existing) { }
@@ -123,7 +125,7 @@ public abstract class RecordsController<T>(
         {
             // Also when the request was cut off: it may have been saved just
             // before, and reading a record once too often does no harm.
-            changes.Add<T>(workspaceId, record.Id);
+            changes.Add<T>(workspaceId, record.Id, SavingDevice.Of(Request));
         }
         return existing is null;
     }
@@ -145,10 +147,12 @@ public class CustomersController(AppDbContext db, ICurrentWorkspace ws, TimeProv
 }
 
 [Route("api/visits")]
+[ServiceFilter<PlaceGuard>]
 public class VisitsController(AppDbContext db, ICurrentWorkspace ws, TimeProvider time, RecentChanges changes)
     : RecordsController<Visit>(db, ws, time, changes);
 
 [Route("api/bookings")]
+[ServiceFilter<PlaceGuard>]
 public class BookingsController(AppDbContext db, ICurrentWorkspace ws, TimeProvider time, RecentChanges changes)
     : RecordsController<Booking>(db, ws, time, changes)
 {

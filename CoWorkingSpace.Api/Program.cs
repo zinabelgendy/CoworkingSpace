@@ -98,6 +98,8 @@ builder.Services.AddAuthorization();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AuthAbuseGuard>();
 builder.Services.AddSingleton<RecentChanges>();
+builder.Services.AddSingleton<SavesInTurn>();
+builder.Services.AddScoped<PlaceGuard>();
 builder.Services.AddSingleton<GoogleTokenValidator>();
 builder.Services.AddAppRateLimits();
 
