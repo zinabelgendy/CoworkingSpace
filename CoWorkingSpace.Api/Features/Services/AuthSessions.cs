@@ -82,6 +82,27 @@ public class AuthSessions(AppDbContext db, IMemoryCache cache, TimeProvider time
         return (tokens.Create(user, roles, sessionId, expires), expires);
     }
 
+    /// <summary>
+    /// The owner made this computer just theirs: its login ends as a new one
+    /// would, never later than it already did. Null when it isn't a front
+    /// desk (any more), so asking twice changes nothing.
+    /// </summary>
+    public async Task<(string Token, DateTimeOffset ExpiresAt)?> StopFrontDeskAsync(
+        ApplicationUser user, IList<string> roles, Guid sessionId)
+    {
+        var ends = await FrontDesks(user.Id).Where(s => s.Id == sessionId)
+            .Select(s => (DateTimeOffset?)s.ExpiresAt).FirstOrDefaultAsync();
+        if (ends is not { } before) return null;
+        var expires = time.GetUtcNow().AddHours(config.GetValue("Jwt:ExpiryHours", 12));
+        if (before < expires) expires = before;
+        await db.UserSessions.Where(s => s.Id == sessionId && s.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.ExpiresAt, expires)
+                .SetProperty(x => x.FrontDeskSeenAt, (DateTimeOffset?)null)
+                .SetProperty(x => x.FrontDeskWorkspaceId, (int?)null));
+        return (tokens.Create(user, roles, sessionId, expires), expires);
+    }
+
     /// <summary>The owner's front desk computers that are signed in.</summary>
     public IQueryable<UserSession> FrontDesks(string userId)
     {

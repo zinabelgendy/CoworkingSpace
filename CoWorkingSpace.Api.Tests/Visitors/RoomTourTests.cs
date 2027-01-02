@@ -84,6 +84,61 @@ public class RoomTourTests(VisitorServer server) : IClassFixture<VisitorServer>
     }
 
     [Fact]
+    public async Task An_open_screen_at_the_front_desk_loads_what_the_app_changed()
+    {
+        var place = await server.PlaceAsync();
+        var phone = await server.SignedInAsync();
+        var stamp = (await place.SyncAsync())!.Value.Text("stamp");
+        async Task<JsonElement> NewsAsync()
+        {
+            var news = await place.SyncAsync(stamp);
+            Assert.NotNull(news);
+            Assert.True(news.Value.GetProperty("partial").GetBoolean());
+            stamp = news.Value.Text("stamp");
+            Assert.Null(await place.SyncAsync(stamp));
+            return news.Value;
+        }
+
+        var id = (await phone.TourAsync(place.Office, At(14))).GetProperty("booking").Text("id");
+        var booked = await NewsAsync();
+        Assert.Equal("Mona Ali", Assert.Single(booked.GetProperty("customers").EnumerateArray()).Text("name"));
+        Assert.Equal("confirmed", Assert.Single(booked.GetProperty("bookings").EnumerateArray()).Text("status"));
+
+        await phone.PostAsync($"bookings/{id}/change", new { day = At(14), start = At(16), people = 2 });
+        var moved = Assert.Single((await NewsAsync()).GetProperty("bookings").EnumerateArray());
+        Assert.Equal(CairoTime.ToInstant(At(16)), moved.GetProperty("startsAt").GetDateTimeOffset());
+
+        var cancel = new { agreedRefund = 0, agreedInTime = true };
+        await phone.PostAsync($"bookings/{id}/cancel", cancel);
+        Assert.Equal("cancelled", Assert.Single((await NewsAsync()).GetProperty("bookings").EnumerateArray()).Text("status"));
+        // A second tap changes nothing, so there is nothing to load.
+        await phone.PostAsync($"bookings/{id}/cancel", cancel);
+        Assert.Null(await place.SyncAsync(stamp));
+    }
+
+    [Fact]
+    public async Task The_front_desk_and_the_app_never_both_get_the_same_time()
+    {
+        var place = await server.PlaceAsync();
+        var stamp = (await place.SyncAsync())!.Value.Text("stamp");
+        await (await server.SignedInAsync()).TourAsync(place.Office, At(9));
+        // Staff haven't loaded that visit yet, so they have to look again first.
+        Assert.Equal(HttpStatusCode.PreconditionFailed, await place.BookOfficeAsync("late", At(9), stamp));
+
+        for (var hour = 10; hour < 20; hour++)
+        {
+            var phone = await server.SignedInAsync();
+            stamp = (await place.SyncAsync())!.Value.Text("stamp");
+            var tour = phone.TourAsync(place.Office, At(hour));
+            // Sometimes one is first, sometimes the other.
+            await Task.Delay(hour % 4 * 4);
+            var desk = await place.BookOfficeAsync($"desk-{hour}", At(hour), stamp);
+            var (app, staff) = ((await tour).Text("answer") == "booked", desk == HttpStatusCode.OK);
+            Assert.True(app != staff, $"At {hour}: the app got {(await tour).Text("answer")}, the front desk {desk}.");
+        }
+    }
+
+    [Fact]
     public async Task A_customer_the_workspace_knows_is_not_added_again()
     {
         var place = await server.PlaceAsync();
@@ -139,6 +194,18 @@ public class RoomTourTests(VisitorServer server) : IClassFixture<VisitorServer>
             new { spaceId = place.Room, start = At(14), name = "Mona", phone = number }));
         Assert.Equal(HttpStatusCode.BadRequest, await phone.StatusAsync(HttpMethod.Post, "room-tours",
             new { spaceId = place.Office, start = At(14), name = "Mona", phone = "12345" }));
+    }
+
+    [Fact]
+    public async Task A_day_the_renter_sits_somewhere_else_is_free()
+    {
+        var place = await server.PlaceAsync();
+        var phone = await server.SignedInAsync();
+        await place.BookAsync("b1", "privateOffices", "Office 1", At(9), At(17), kind: "longTerm", chargedBy: "month",
+            changedDays: new ChangedDay(At(0, 5), At(0, 6), "Office 2"));
+        Assert.Equal("taken", (await phone.TourAsync(place.Office, At(12, 4))).Text("answer"));
+        Assert.Equal("booked", (await phone.TourAsync(place.Office, At(12, 5))).Text("answer"));
+        Assert.Equal("taken", (await phone.TourAsync(place.Office, At(12, 6))).Text("answer"));
     }
 
     [Fact]

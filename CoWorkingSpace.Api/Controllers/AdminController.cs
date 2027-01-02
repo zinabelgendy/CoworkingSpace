@@ -114,6 +114,7 @@ public class AdminController(
             await Of(db.MoneyEntries, id).Where(m => m.CustomerId != null).ToListAsync(ct),
             await Of(db.Questions, id).ToListAsync(ct),
             await Of(db.QuestionResponses, id).ToListAsync(ct),
+            await Of(db.ChangeLog, id).ToListAsync(ct),
             setup is null ? null : WithoutPins(JsonNode.Parse(setup)));
     }
 

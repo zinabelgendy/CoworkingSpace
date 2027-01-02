@@ -1,13 +1,19 @@
 using CoWorkingSpace.Api.Data;
 using CoWorkingSpace.Api.Domain.Entities;
 using CoWorkingSpace.Api.Features.Interfaces;
+using CoWorkingSpace.Api.Features.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoWorkingSpace.Api.Controllers;
 
-/// <summary>Everything the app needs to open a workspace, in one request.</summary>
+/// <summary>
+/// Everything the app needs to open a workspace, in one request. Or, when
+/// <see cref="Partial"/>, only the records saved since the app's last load:
+/// those in <see cref="Removed"/> (collection → ids) are gone, and Settings
+/// is left out when it didn't change.
+/// </summary>
 public record WorkspaceSnapshot(
     List<Customer> Customers,
     List<Visit> Visits,
@@ -19,35 +25,68 @@ public record WorkspaceSnapshot(
     List<CustomerQuestion> Questions,
     List<QuestionResponse> QuestionResponses,
     List<Shift> Shifts,
-    WorkspaceSettings Settings,
-    DateTimeOffset ServerTime);
+    List<ChangeLogEntry> ChangeLog,
+    WorkspaceSettings? Settings,
+    DateTimeOffset ServerTime,
+    string Stamp,
+    bool Partial,
+    Dictionary<string, List<string>>? Removed);
 
 [ApiController]
 [Route("api")]
 [Authorize(Roles = "Owner")]
 [Produces("application/json")]
-public class SyncController(AppDbContext db, ICurrentWorkspace workspace, TimeProvider time) : ControllerBase
+public class SyncController(
+    AppDbContext db, ICurrentWorkspace workspace, TimeProvider time, RecentChanges changes) : ControllerBase
 {
-    /// <summary>All records and settings of the workspace (the app's start-up load).</summary>
+    /// <summary>
+    /// All records and settings of the workspace (the app's start-up load).
+    /// With <paramref name="since"/>, the stamp of the app's last load, only
+    /// what was saved after it: 204 when that is nothing, and everything
+    /// when the stamp is not known any more.
+    /// </summary>
     [HttpGet("sync")]
-    public async Task<ActionResult<WorkspaceSnapshot>> Snapshot(CancellationToken ct)
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<ActionResult<WorkspaceSnapshot>> Snapshot(
+        [FromQuery] string? since = null, CancellationToken ct = default)
     {
         var id = await workspace.IdAsync();
+        var (stamp, changed) = changes.Read(id, since);
+        if (changed is { IsEmpty: true }) return NoContent();
+
+        var removed = new Dictionary<string, List<string>>();
         // One DbContext runs one query at a time; each is an index range scan
         // on (WorkspaceId, Id), so this stays fast as data grows.
         return new WorkspaceSnapshot(
-            await All(db.Customers, id, ct),
-            await All(db.Visits, id, ct),
-            await All(db.Bookings, id, ct),
-            await All(db.Tasks, id, ct),
-            await All(db.Products, id, ct),
-            await All(db.MoneyEntries, id, ct),
-            await All(db.Bills, id, ct),
-            await All(db.Questions, id, ct),
-            await All(db.QuestionResponses, id, ct),
-            await All(db.Shifts, id, ct),
-            await SettingsFor(db, id, ct),
-            time.GetUtcNow());
+            await Load(db.Customers, "customers"),
+            await Load(db.Visits, "visits"),
+            await Load(db.Bookings, "bookings"),
+            await Load(db.Tasks, "tasks"),
+            await Load(db.Products, "products"),
+            await Load(db.MoneyEntries, "moneyEntries"),
+            await Load(db.Bills, "bills"),
+            await Load(db.Questions, "questions"),
+            await Load(db.QuestionResponses, "questionResponses"),
+            await Load(db.Shifts, "shifts"),
+            await Load(db.ChangeLog, "changeLog"),
+            changed is { Settings: false } ? null : await SettingsFor(db, id, ct),
+            time.GetUtcNow(),
+            stamp,
+            Partial: changed is not null,
+            removed.Count == 0 ? null : removed);
+
+        async Task<List<T>> Load<T>(DbSet<T> set, string collection) where T : WorkspaceRecord
+        {
+            var records = set.AsNoTracking().Where(r => r.WorkspaceId == id);
+            if (changed is null) return await records.ToListAsync(ct);
+
+            var ids = changed.IdsOf<T>();
+            if (ids.Count == 0) return [];
+            var found = await records.Where(r => ids.Contains(r.Id)).ToListAsync(ct);
+            var gone = ids.Except(found.Select(r => r.Id)).ToList();
+            if (gone.Count > 0) removed[collection] = gone;
+            return found;
+        }
     }
 
     [HttpGet("settings")]
@@ -63,13 +102,16 @@ public class SyncController(AppDbContext db, ICurrentWorkspace workspace, TimePr
         var existing = await db.WorkspaceSettings.FindAsync([id], ct);
         if (existing is null) db.WorkspaceSettings.Add(settings);
         else db.Entry(existing).CurrentValues.SetValues(settings);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        finally
+        {
+            changes.AddSettings(id);
+        }
         return settings;
     }
-
-    static Task<List<T>> All<T>(DbSet<T> set, int workspaceId, CancellationToken ct)
-        where T : WorkspaceRecord =>
-        set.AsNoTracking().Where(r => r.WorkspaceId == workspaceId).ToListAsync(ct);
 
     static async Task<WorkspaceSettings> SettingsFor(AppDbContext db, int workspaceId, CancellationToken ct) =>
         await db.WorkspaceSettings.AsNoTracking().FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId, ct)

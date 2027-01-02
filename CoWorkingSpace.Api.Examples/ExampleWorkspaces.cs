@@ -103,7 +103,7 @@ sealed partial class ExampleWorkspaces(AppDbContext db, DateTimeOffset now)
     Booking New(string id, ExampleSpace space, DateTime start, DateTime end) => new()
     {
         Id = id, CustomerId = "example-customer", SpaceType = space.Listing.Type, SpaceName = space.Listing.Name, UpdatedAt = now,
-        StartsAt = CairoTime.ToInstant(start).ToUniversalTime(), EndsAt = CairoTime.ToInstant(end).ToUniversalTime(),
+        StartsAt = CairoTime.ToInstant(start).ToUniversalTime(), EndsAt = CairoTime.ToInstant(end).ToUniversalTime(), SessionChanges = [],
     };
 
     /// <summary>The setup as the workspace app saves it (setup_json.dart): numbers are typed text.</summary>

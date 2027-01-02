@@ -57,6 +57,16 @@ public enum QuestionTiming { CheckIn, CheckOut }
 [JsonConverter(typeof(CamelEnumConverter<LinkEvery>))]
 public enum LinkEvery { Visit, Month, FirstVisit }
 
+[JsonConverter(typeof(CamelEnumConverter<ChangeTimes>))]
+public enum ChangeTimes { Staff, Owner, Off }
+
+[JsonConverter(typeof(CamelEnumConverter<AddPastVisits>))]
+public enum AddPastVisits { Staff, Owner }
+
+/// <summary>What staff may offer when a day of a long-term booking is taken (another time always can be).</summary>
+[JsonConverter(typeof(CamelEnumConverter<ClashHandling>))]
+public enum ClashHandling { Both, OtherPlace, Skip }
+
 /// <summary>Money range accepted from the app.</summary>
 public sealed class MoneyAttribute() : RangeAttribute(typeof(decimal), "-1000000000", "1000000000");
 

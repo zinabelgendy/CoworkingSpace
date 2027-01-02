@@ -15,7 +15,11 @@ public class Visit : WorkspaceRecord, IValidatableObject
     [Money, Precision(18, 4)] public decimal Amount { get; set; }
     [MaxLength(40)] public string? PaymentMethod { get; set; }
     public bool IsPaid { get; set; }
+    /// <summary>The part of Amount they left without paying.</summary>
+    [Money, Precision(18, 4)] public decimal Owed { get; set; }
     public DateTimeOffset? EndsAt { get; set; }
+    /// <summary>Until when Amount covers them, when they stay longer than that: the time after it is charged on top.</summary>
+    public DateTimeOffset? PriceUntil { get; set; }
     [Range(1, 10000)] public int People { get; set; } = 1;
     public bool CoveredByPlan { get; set; }
     [MaxLength(64)] public string? BookingId { get; set; }
@@ -60,4 +64,6 @@ public class SeatMove
     [Money] public decimal PaidBefore { get; set; }
     [Money] public decimal? EarlierCharge { get; set; }
     [MaxLength(200)] public string? EarlierDetail { get; set; }
+    /// <summary>The place they left was on their plan (null: from before this was kept).</summary>
+    public bool? WasOnPlan { get; set; }
 }

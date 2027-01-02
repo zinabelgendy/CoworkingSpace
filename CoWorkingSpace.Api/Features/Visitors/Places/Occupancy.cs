@@ -18,7 +18,7 @@ public sealed record NotCounted(Guid? SessionId = null, IReadOnlyCollection<stri
 /// </summary>
 /// <remarks>
 /// When a booking takes a space is decided exactly as the workspace app does
-/// (space_availability.dart, booking_clash.dart). Change both together.
+/// (space_availability.dart, space_use.dart). Change both together.
 /// </remarks>
 public class Occupancy(AppDbContext db, LongTermBookings longTerm, TimeProvider time)
 {
@@ -77,8 +77,8 @@ public class Occupancy(AppDbContext db, LongTermBookings longTerm, TimeProvider 
         {
             if (one.Repeats.IsRental) calendar.AddRental(one);
             foreach (var day in days)
-                if (one.Repeats.On(day) is { } taken)
-                    calendar.Add(one.WorkspaceId, one.Type, one.Space, taken, one.Repeats.IsRental ? 1 : one.People);
+                if (one.Repeats.On(day) is { } session)
+                    calendar.Add(one.WorkspaceId, one.Type, session.Space, session.Time, one.Repeats.IsRental ? 1 : one.People);
         }
     }
 
@@ -98,7 +98,7 @@ public class Occupancy(AppDbContext db, LongTermBookings longTerm, TimeProvider 
         foreach (var v in visits)
         {
             // Sitting at the desk they rent: that seat is counted already.
-            if (v.SpaceType == SpaceType.SharedArea && calendar.RentsASeat(v.WorkspaceId, v.CustomerId, now.Day())) continue;
+            if (v.SpaceType == SpaceType.SharedArea && calendar.RentsASeat(v.WorkspaceId, v.CustomerId, now)) continue;
             var from = CairoTime.FromInstant(v.CheckedInAt);
             // With no end agreed, nobody knows: theirs until closing.
             var until = v.EndsAt is { } end
@@ -165,13 +165,14 @@ public sealed class BusyCalendar
 
     public void AddRental(LongTermBooking rental)
     {
-        List(_rentals, Key(rental.WorkspaceId, rental.Type, rental.Space)).Add(rental.Repeats);
+        foreach (var key in rental.Repeats.Spaces.Select(space => Key(rental.WorkspaceId, rental.Type, space)).Distinct())
+            List(_rentals, key).Add(rental.Repeats);
         if (rental.Type == SpaceType.SharedArea) List(_renters, (rental.WorkspaceId, rental.CustomerId)).Add(rental.Repeats);
     }
 
-    public bool RentsASeat(int workspaceId, string? customerId, DateOnly day) =>
+    public bool RentsASeat(int workspaceId, string? customerId, DateTime now) =>
         customerId is not null && _renters.TryGetValue((workspaceId, customerId), out var rentals)
-        && rentals.Any(rental => rental.Covers(day));
+        && rentals.Any(rental => rental.On(now.Day()) is { } session && session.Time.Contains(now));
 
     public IReadOnlyList<BusyTime> Of(int workspaceId, SpaceType type, SpaceUnit unit) =>
         _busy.GetValueOrDefault((workspaceId, type, Clean(unit.Name))) ?? [];
@@ -182,9 +183,10 @@ public sealed class BusyCalendar
     /// </summary>
     public DateOnly NotRentedFrom(int workspaceId, SpaceType type, SpaceUnit unit, DateOnly today)
     {
-        var rentals = _rentals.GetValueOrDefault((workspaceId, type, Clean(unit.Name))) ?? [];
+        var place = (workspaceId, type, Clean(unit.Name));
+        var rentals = _rentals.GetValueOrDefault(place) ?? [];
         var day = today;
-        while (rentals.Where(rental => rental.Covers(day)).Select(rental => (DateOnly?)rental.Last).Max() is { } last)
+        while (rentals.Max(rental => rental.KeepsUntil(day, space => Key(workspaceId, type, space) == place)) is { } last)
             day = last.AddDays(1);
         return day;
     }

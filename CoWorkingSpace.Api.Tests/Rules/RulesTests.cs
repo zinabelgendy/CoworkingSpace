@@ -107,18 +107,68 @@ public class RulesTests
         var sunday = new DateOnly(2027, 1, 10);
         // By the month: all day, every day, and 30 days when no end is set.
         var rental = new RepeatingBooking(LongTerm("month", SpaceType.PrivateOffices, 0));
-        Assert.Equal(new TimeRange(sunday.Midnight(), sunday.AddDays(1).Midnight()), rental.On(sunday));
+        Assert.Equal(new Session(new(sunday.Midnight(), sunday.AddDays(1).Midnight()), "X"), rental.On(sunday));
         Assert.NotNull(rental.On(sunday.AddDays(29)));
         Assert.Null(rental.On(sunday.AddDays(30)));
         // Sundays (7) and Tuesdays (2), from 10 to 2.
         var weekly = new RepeatingBooking(LongTerm("visit", SpaceType.Rooms, 20, 7, 2));
-        Assert.Equal(new TimeRange(new(2027, 1, 12, 10, 0, 0), new(2027, 1, 12, 14, 0, 0)), weekly.On(new(2027, 1, 12)));
+        Assert.Equal(new Session(new(new(2027, 1, 12, 10, 0, 0), new(2027, 1, 12, 14, 0, 0)), "X"), weekly.On(new(2027, 1, 12)));
         Assert.Null(weekly.On(new(2027, 1, 13)));
         // A pass holds no place at a set time.
         Assert.Null(new RepeatingBooking(LongTerm("pass", SpaceType.SharedArea, 20)).On(sunday));
         // Older rentals don't say how they are charged; a room without it isn't one.
         Assert.True(new RepeatingBooking(LongTerm(null, SpaceType.SharedArea, 0)).IsRental);
         Assert.False(new RepeatingBooking(LongTerm(null, SpaceType.Rooms, 0)).IsRental);
+    }
+
+    [Fact]
+    public void Days_that_staff_moved_hold_their_new_time_and_place()
+    {
+        // In Cairo two hours later: every day from 10 to 2.
+        static SessionChange Moved(int day, int from, int to, string? space = null, bool andUpcoming = false) => new()
+        {
+            StartsAt = new DateTimeOffset(2027, 1, day, 0, 0, 0, TimeSpan.Zero).AddHours(from - 2),
+            EndsAt = new DateTimeOffset(2027, 1, day, 0, 0, 0, TimeSpan.Zero).AddHours(to - 2),
+            SpaceName = space, AndUpcoming = andUpcoming,
+        };
+        static Session At(int day, int from, int to, string space)
+        {
+            var midnight = new DateOnly(2027, 1, day).Midnight();
+            return new(new(midnight.AddHours(from), midnight.AddHours(to)), space);
+        }
+        var booking = LongTerm("visit", SpaceType.Rooms, 20);
+        booking.SkippedDays = [new(2027, 1, 19, 8, 0, 0, TimeSpan.Zero)];
+        booking.SessionChanges =
+        [
+            Moved(18, 20, 25, andUpcoming: true), // ends after midnight
+            Moved(12, 16, 18),
+            Moved(15, 11, 12, "Y", andUpcoming: true),
+            Moved(20, 9, 10, "Z"),
+            Moved(19, 9, 10, "Z"),
+        ];
+        var moved = new RepeatingBooking(booking);
+        Assert.Equal(At(11, 10, 14, "X"), moved.On(new(2027, 1, 11))); // as it was booked
+        Assert.Equal(At(12, 16, 18, "X"), moved.On(new(2027, 1, 12))); // that day only
+        Assert.Equal(At(13, 10, 14, "X"), moved.On(new(2027, 1, 13)));
+        Assert.Equal(At(16, 11, 12, "Y"), moved.On(new(2027, 1, 16))); // from the 15th on
+        Assert.Equal(At(18, 20, 25, "X"), moved.On(new(2027, 1, 18))); // and again from the 18th
+        Assert.Null(moved.On(new(2027, 1, 19))); // skipped, whatever else was changed
+        Assert.Equal(At(20, 9, 10, "Z"), moved.On(new(2027, 1, 20))); // one day wins from the ones from a day on
+        Assert.Equal(At(21, 20, 25, "X"), moved.On(new(2027, 1, 21)));
+        Assert.Equal(["X", "Y", "Z"], moved.Spaces.Order());
+
+        // A rental keeps its room until the day it has another one; a skipped day ends nothing.
+        var rented = LongTerm("month", SpaceType.PrivateOffices, 20);
+        rented.SkippedDays = booking.SkippedDays;
+        DateOnly? KeepsUntil(int day, string name) =>
+            new RepeatingBooking(rented).KeepsUntil(new(2027, 1, day), space => space == name);
+        Assert.Equal(new(2027, 1, 30), KeepsUntil(12, "X"));
+        rented.SessionChanges = [Moved(22, 0, 24, "Y"), Moved(25, 0, 24, "Y", andUpcoming: true)];
+        Assert.Equal(new(2027, 1, 21), KeepsUntil(12, "X"));
+        Assert.Null(KeepsUntil(12, "Y"));
+        Assert.Equal(new(2027, 1, 22), KeepsUntil(22, "Y"));
+        Assert.Equal(new(2027, 1, 24), KeepsUntil(23, "X"));
+        Assert.Equal(new(2027, 1, 30), KeepsUntil(25, "Y"));
     }
 
     [Fact]

@@ -37,6 +37,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CustomerQuestion> Questions => Set<CustomerQuestion>();
     public DbSet<QuestionResponse> QuestionResponses => Set<QuestionResponse>();
     public DbSet<Shift> Shifts => Set<Shift>();
+    public DbSet<ChangeLogEntry> ChangeLog => Set<ChangeLogEntry>();
     public DbSet<WorkspaceSettings> WorkspaceSettings => Set<WorkspaceSettings>();
     public DbSet<WorkspaceSetup> WorkspaceSetups => Set<WorkspaceSetup>();
 
@@ -74,6 +75,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         b.Properties<QuestionType>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<QuestionTiming>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<LinkEvery>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<ChangeTimes>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<AddPastVisits>().HaveConversion<string>().HaveMaxLength(20);
+        b.Properties<ClashHandling>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<SubscriptionPlan>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<WhatsAppMessageStatus>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<SubscriptionBilling>().HaveConversion<string>().HaveMaxLength(20);
@@ -147,6 +151,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Guests).AsJson();
             e.Property(x => x.SkippedDays).AsJson();
             e.Property(x => x.Dates).AsJson();
+            e.Property(x => x.SessionChanges!).AsJson();
         });
         Record<WorkspaceTask>(b, e => e.HasIndex(t => new { t.WorkspaceId, t.DueAt }));
         Record<Product>(b, e => e.HasIndex(p => new { p.WorkspaceId, p.Name }));
@@ -160,6 +165,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         Record<CustomerQuestion>(b, e => e.Property(q => q.Options).AsJson());
         Record<QuestionResponse>(b, e => e.HasIndex(r => new { r.WorkspaceId, r.QuestionId }));
         Record<Shift>(b, e => e.HasIndex(s => new { s.WorkspaceId, s.StartedAt }));
+        Record<ChangeLogEntry>(b, e =>
+        {
+            e.HasIndex(c => new { c.WorkspaceId, c.At });
+            e.Property(c => c.Fields).AsJson();
+        });
 
         b.Entity<WorkspaceSettings>(e =>
         {
@@ -167,6 +177,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne<Workspace>().WithOne().HasForeignKey<WorkspaceSettings>(s => s.WorkspaceId)
                 .OnDelete(DeleteBehavior.Cascade);
             e.Property(s => s.InvoiceHidden).AsJson();
+            // Workspaces from before the setting: staff can, as until now.
+            e.Property(s => s.ChangeTimes).HasDefaultValue(ChangeTimes.Staff);
+            e.Property(s => s.AddPastVisits).HasDefaultValue(AddPastVisits.Staff);
+            e.Property(s => s.ClashHandling).HasDefaultValue(ClashHandling.Both);
+            // Without a sentinel, EF would read "off" on a new row as "not set".
+            e.Property(s => s.StaffSeeDayLog).HasDefaultValue(true).HasSentinel(true);
         });
 
         b.Entity<WorkspaceSetup>(e =>

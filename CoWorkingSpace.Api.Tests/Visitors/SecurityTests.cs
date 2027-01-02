@@ -169,7 +169,8 @@ public class TurnedOffTests(TurnedOffServer server) : IClassFixture<TurnedOffSer
         var sync = await place.Desk.GetFromJsonAsync<System.Text.Json.JsonElement>("api/sync");
         // Exactly what the workspace app reads: nothing more, nothing less.
         Assert.Equal(
-            ["bills", "bookings", "customers", "moneyEntries", "products", "questionResponses", "questions", "serverTime", "settings", "shifts", "tasks", "visits"],
+            ["bills", "bookings", "changeLog", "customers", "moneyEntries", "partial", "products", "questionResponses", "questions",
+             "serverTime", "settings", "shifts", "stamp", "tasks", "visits"],
             sync.EnumerateObject().Select(one => one.Name).Order());
         Assert.Equal(1, sync.GetProperty("bookings").GetArrayLength());
         Assert.Equal(1, sync.GetProperty("visits").GetArrayLength());

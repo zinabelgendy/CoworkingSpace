@@ -39,6 +39,7 @@ public static class VisitorFeature
         services.AddScoped<Occupancy>();
         services.AddScoped<PlaceFinder>();
         services.AddScoped<Holds>();
+        services.AddSingleton<FrontDesk>();
         services.AddScoped<RoomTours>();
         services.AddScoped<MyBookings>();
         services.AddScoped<VisitorInbox>();

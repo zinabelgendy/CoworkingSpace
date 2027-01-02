@@ -47,7 +47,7 @@ public abstract record ChangeAnswer
 }
 
 /// <summary>The bookings of one visitor. Nobody can open someone else's, not even with its id.</summary>
-public class MyBookings(AppDbContext db, ListedPlaces places, PlaceFinder finder, TimeProvider time)
+public class MyBookings(AppDbContext db, ListedPlaces places, PlaceFinder finder, FrontDesk frontDesk, TimeProvider time)
 {
     /// <summary>In their account, or booked as a guest on this phone (rule 14.6).</summary>
     public static IQueryable<AppBooking> Of(AppDbContext db, VisitorIdentity who) => db.AppBookings.Where(booking =>
@@ -64,8 +64,10 @@ public class MyBookings(AppDbContext db, ListedPlaces places, PlaceFinder finder
 
     /// <summary>Cancels every day that is left, or only <paramref name="day"/>, if that still gives back what they agreed to.</summary>
     public async Task<CancelAnswer?> CancelAsync(
-        VisitorIdentity who, string id, DateTime? day, int agreedRefund, bool agreedInTime, CancellationToken ct) =>
-        await db.LockedAsync<CancelAnswer?>([DbLocks.Booking(id)], async () =>
+        VisitorIdentity who, string id, DateTime? day, int agreedRefund, bool agreedInTime, CancellationToken ct)
+    {
+        if (await WhereAsync(who, id, ct) is not { } where) return null;
+        return await frontDesk.SaveAsync(where.WorkspaceId, changed => db.LockedAsync<CancelAnswer?>([DbLocks.Booking(id)], async () =>
         {
             if (await FindAsync(who, id, ct) is not { } booking) return null;
             // A second tap finds nothing left to cancel, so there is only
@@ -77,6 +79,7 @@ public class MyBookings(AppDbContext db, ListedPlaces places, PlaceFinder finder
             var now = time.GetUtcNow();
             foreach (var one in terms.Days)
             {
+                changed.Bookings.Add(one.Row.BookingId);
                 // Only if staff didn't check them in or cancel it meanwhile.
                 var cancelled = await Desk(booking.Booking, one.Row)
                     .Where(b => b.Status == BookingStatus.Confirmed || b.Status == BookingStatus.Reserved)
@@ -87,7 +90,8 @@ public class MyBookings(AppDbContext db, ListedPlaces places, PlaceFinder finder
                         .ExecuteUpdateAsync(row => row.SetProperty(x => x.CancelledAt, now), ct);
             }
             return new CancelAnswer.Cancelled((await FindAsync(who, id, ct))!, terms.Refund);
-        }, ct);
+        }, ct), ct);
+    }
 
     /// <summary>What a change would mean. Only free visits can be booked, so there is no price yet.</summary>
     public async Task<ChangeQuote?> QuoteAsync(
@@ -102,10 +106,9 @@ public class MyBookings(AppDbContext db, ListedPlaces places, PlaceFinder finder
     public async Task<ChangeAnswer?> ChangeAsync(
         VisitorIdentity who, string id, ChangeRequest request, CancellationToken ct)
     {
-        var spaceId = await Of(db, who).Where(b => b.PublicId == id).Select(b => (int?)b.SpaceListingId).FirstOrDefaultAsync(ct);
-        if (spaceId is null) return null;
-        return await db.LockedAsync<ChangeAnswer?>(
-            [DbLocks.Booking(id), DbLocks.Space(spaceId.Value)], async () =>
+        if (await WhereAsync(who, id, ct) is not { } where) return null;
+        return await frontDesk.SaveAsync(where.WorkspaceId, changed => db.LockedAsync<ChangeAnswer?>(
+            [DbLocks.Booking(id), DbLocks.Space(where.SpaceListingId)], async () =>
         {
             var booking = (await FindAsync(who, id, ct))!;
             var quote = (await QuoteAsync(who, id, request, ct))!;
@@ -117,6 +120,7 @@ public class MyBookings(AppDbContext db, ListedPlaces places, PlaceFinder finder
             var starts = CairoTime.ToInstant(request.Start);
             var ends = CairoTime.ToInstant(request.Start + VisitorRules.RoomTourLasts);
             var now = time.GetUtcNow();
+            changed.Bookings.Add(day.BookingId);
             await Desk(booking.Booking, day).ExecuteUpdateAsync(b => b
                 .SetProperty(x => x.StartsAt, starts.ToUniversalTime()).SetProperty(x => x.EndsAt, ends.ToUniversalTime())
                 .SetProperty(x => x.People, request.People).SetProperty(x => x.UpdatedAt, now), ct);
@@ -125,8 +129,15 @@ public class MyBookings(AppDbContext db, ListedPlaces places, PlaceFinder finder
             await db.AppBookings.Where(b => b.Id == booking.Booking.Id)
                 .ExecuteUpdateAsync(b => b.SetProperty(x => x.People, request.People), ct);
             return new ChangeAnswer.Changed((await FindAsync(who, id, ct))!);
-        }, ct);
+        }, ct), ct);
     }
+
+    sealed record BookedAt(int WorkspaceId, int SpaceListingId);
+
+    /// <summary>The workspace and the space of one of their bookings, to know whose turn and which lock to wait for.</summary>
+    Task<BookedAt?> WhereAsync(VisitorIdentity who, string id, CancellationToken ct) =>
+        Of(db, who).Where(b => b.PublicId == id)
+            .Select(b => new BookedAt(b.WorkspaceId, b.SpaceListingId)).FirstOrDefaultAsync(ct);
 
     async Task<bool> IsFreeAsync(MyBooking booking, BookedDay day, ChangeRequest request, CancellationToken ct)
     {

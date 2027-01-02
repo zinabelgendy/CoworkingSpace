@@ -219,13 +219,35 @@ public sealed record Place(
 
     public Task BookAsync(
         string id, string type, string? name, DateTime start, DateTime end, int people = 1, string status = "confirmed",
-        string kind = "oneTime", string? chargedBy = null, DateTime? until = null, string customer = "c1") =>
+        string kind = "oneTime", string? chargedBy = null, DateTime? until = null, string customer = "c1",
+        params ChangedDay[] changedDays) =>
         SaveAsync("bookings", id, new
         {
             id, customerId = customer, kind, status, spaceType = type, spaceName = name, people, chargedBy,
-            startsAt = CairoTime.ToInstant(start).ToUniversalTime(), endsAt = CairoTime.ToInstant(end).ToUniversalTime(),
-            until = until is null ? (DateTimeOffset?)null : CairoTime.ToInstant(until.Value).ToUniversalTime(),
+            startsAt = Instant(start), endsAt = Instant(end), until = until is null ? (DateTimeOffset?)null : Instant(until.Value),
+            sessionChanges = changedDays.Select(day => new
+            {
+                startsAt = Instant(day.Start), endsAt = Instant(day.End), spaceName = day.Space, andUpcoming = day.AndUpcoming, reason = "edited",
+            }),
         });
+
+    /// <summary>Books office 1 as the workspace app does since 1.18: it says how far it has loaded, and can be refused.</summary>
+    public async Task<HttpStatusCode> BookOfficeAsync(string id, DateTime start, string? since) =>
+        (await Desk.PutAsJsonAsync($"api/bookings/{id}?since={since}&device=front-desk", new
+        {
+            id, customerId = "c1", kind = "oneTime", status = "confirmed", spaceType = "privateOffices", spaceName = "Office 1", people = 1,
+            startsAt = Instant(start), endsAt = Instant(start.AddMinutes(30)),
+        })).StatusCode;
+
+    /// <summary>What an open screen asks every few seconds; null when nothing is new after <paramref name="since"/>.</summary>
+    public async Task<JsonElement?> SyncAsync(string? since = null)
+    {
+        var answer = await Desk.GetAsync($"api/sync?since={since}");
+        if (answer.StatusCode == HttpStatusCode.NoContent) return null;
+        return JsonDocument.Parse(await answer.Content.ReadAsStringAsync()).RootElement;
+    }
+
+    static DateTimeOffset Instant(DateTime cairo) => CairoTime.ToInstant(cairo).ToUniversalTime();
 
     public Task CheckInAsync(
         string id, string type, string? name, DateTime at, DateTime? end = null, int people = 1, string? customer = null) =>
@@ -238,6 +260,9 @@ public sealed record Place(
 
     public async Task<JsonElement> BookingAsync(string id) => await Desk.GetFromJsonAsync<JsonElement>($"api/bookings/{id}");
 }
+
+/// <summary>A day of a long-term booking that staff moved, to another time or place.</summary>
+public sealed record ChangedDay(DateTime Start, DateTime End, string? Space = null, bool AndUpcoming = false);
 
 /// <summary>A phone with the visitor app. <paramref name="Number"/> is the one it confirmed.</summary>
 public sealed record Phone(HttpClient Http, string? Number = null)

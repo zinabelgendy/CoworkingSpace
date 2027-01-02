@@ -47,6 +47,20 @@ public class FrontDeskComputersController(
         return NoContent();
     }
 
+    /// <summary>
+    /// This computer is not a front desk any more, just the owner's: it stays
+    /// signed in, but its login ends as on any other computer.
+    /// </summary>
+    [HttpDelete("this")]
+    public async Task<IActionResult> MakeJustMine()
+    {
+        var user = await users.GetUserAsync(User);
+        if (user is null || SessionId is not { } id) return Unauthorized();
+        var login = await sessions.StopFrontDeskAsync(user, await users.GetRolesAsync(user), id);
+        if (login is { } shorter) sessions.WriteCookie(HttpContext, shorter.Token, shorter.ExpiresAt);
+        return NoContent();
+    }
+
     /// <summary>The front desk computers that are signed in, the last used first.</summary>
     [HttpGet]
     public async Task<IReadOnlyList<FrontDeskComputer>> All(CancellationToken ct)

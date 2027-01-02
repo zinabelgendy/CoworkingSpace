@@ -30,7 +30,8 @@ public abstract record RoomTourAnswer
 /// and check them in like any other.
 /// </summary>
 public class RoomTours(
-    AppDbContext db, ListedPlaces places, PlaceFinder finder, MyBookings bookings, VisitorAccounts accounts, TimeProvider time)
+    AppDbContext db, ListedPlaces places, PlaceFinder finder, MyBookings bookings, VisitorAccounts accounts,
+    FrontDesk frontDesk, TimeProvider time)
 {
     const string Source = "Flatseat app";
     const string Note = "Free visit to see the room, booked in the Flatseat app.\nزيارة مجانية لمشاهدة الغرفة، محجوزة من تطبيق Flatseat.";
@@ -54,43 +55,48 @@ public class RoomTours(
         Check(space, request.Start, request.People, time.Now());
         if (!await accounts.HasConfirmedAsync(who, request.Phone, ct)) return new RoomTourAnswer.NotConfirmed();
 
-        return await db.LockedAsync<RoomTourAnswer>(
-            [DbLocks.Session(who.SessionId), DbLocks.Space(space.ListingId)], async () =>
+        return await frontDesk.SaveAsync(place.WorkspaceId, changed => db.LockedAsync(
+            [DbLocks.Session(who.SessionId), DbLocks.Space(space.ListingId)],
+            () => BookIfFreeAsync(who, place, space, request, changed, ct), ct), ct);
+    }
+
+    async Task<RoomTourAnswer> BookIfFreeAsync(
+        VisitorIdentity who, ListedPlace place, ListedSpace space, RoomTourRequest request, DeskChanges changed, CancellationToken ct)
+    {
+        var visit = TimeOf(request.Start);
+        var starts = CairoTime.ToInstant(visit.Start);
+        // Asked again because the first answer got lost: the same booking.
+        if (await FindSameAsync(who, space, starts, ct) is { } same) return new RoomTourAnswer.Booked(same);
+        if (await CountAheadAsync(who, request.Phone, ct) >= VisitorRules.RoomToursAhead) return new RoomTourAnswer.TooMany();
+
+        var calendar = await finder.CalendarAsync([place], [visit.Start.Day()], NotCounted.Nothing, ct);
+        if (visit.Start <= calendar.Now || !calendar.IsFree(place, space, visit, request.People))
+            return new RoomTourAnswer.Taken(calendar.ClosestFree(place, space, visit, request.People));
+
+        var customer = await CustomerAsync(place.WorkspaceId, request, changed, ct);
+        var ends = CairoTime.ToInstant(visit.End);
+        var now = time.GetUtcNow();
+        var desk = new Booking
         {
-            var visit = TimeOf(request.Start);
-            var starts = CairoTime.ToInstant(visit.Start);
-            // Asked again because the first answer got lost: the same booking.
-            if (await FindSameAsync(who, space, starts, ct) is { } same) return new RoomTourAnswer.Booked(same);
-            if (await CountAheadAsync(who, request.Phone, ct) >= VisitorRules.RoomToursAhead) return new RoomTourAnswer.TooMany();
-
-            var calendar = await finder.CalendarAsync([place], [visit.Start.Day()], NotCounted.Nothing, ct);
-            if (visit.Start <= calendar.Now || !calendar.IsFree(place, space, visit, request.People))
-                return new RoomTourAnswer.Taken(calendar.ClosestFree(place, space, visit, request.People));
-
-            var customer = await CustomerAsync(place.WorkspaceId, request, ct);
-            var ends = CairoTime.ToInstant(visit.End);
-            var now = time.GetUtcNow();
-            var desk = new Booking
-            {
-                Id = $"app-{RandomId.New()}", WorkspaceId = place.WorkspaceId, CustomerId = customer.Id, UpdatedAt = now,
-                StartsAt = starts.ToUniversalTime(), EndsAt = ends.ToUniversalTime(),
-                SpaceType = space.Type, SpaceName = space.Units[0].Name, People = request.People,
-                Notes = customer.Name == request.Name ? Note : $"{Note}\n{request.Name}",
-            };
-            var booking = new AppBooking
-            {
-                Id = Guid.NewGuid(), Kind = AppBookingKind.RoomTour,
-                VisitorId = who.VisitorId, SessionId = who.VisitorId is null ? who.SessionId : null,
-                WorkspaceId = place.WorkspaceId, SpaceListingId = space.ListingId,
-                WorkspaceName = place.Name, SpaceName = space.Name, SpaceKind = space.Kind,
-                People = request.People, ContactName = request.Name, ContactPhone = request.Phone, BookedAt = now,
-                Days = [new() { BookingId = desk.Id, StartsAt = starts, EndsAt = ends }],
-            };
-            db.Bookings.Add(desk);
-            db.AppBookings.Add(booking);
-            await db.SaveChangesAsync(ct);
-            return new RoomTourAnswer.Booked((await bookings.ShowAsync([booking], ct))[0]);
-        }, ct);
+            Id = $"app-{RandomId.New()}", WorkspaceId = place.WorkspaceId, CustomerId = customer.Id, UpdatedAt = now,
+            StartsAt = starts.ToUniversalTime(), EndsAt = ends.ToUniversalTime(), SessionChanges = [],
+            SpaceType = space.Type, SpaceName = space.Units[0].Name, People = request.People,
+            Notes = customer.Name == request.Name ? Note : $"{Note}\n{request.Name}",
+        };
+        var booking = new AppBooking
+        {
+            Id = Guid.NewGuid(), Kind = AppBookingKind.RoomTour,
+            VisitorId = who.VisitorId, SessionId = who.VisitorId is null ? who.SessionId : null,
+            WorkspaceId = place.WorkspaceId, SpaceListingId = space.ListingId,
+            WorkspaceName = place.Name, SpaceName = space.Name, SpaceKind = space.Kind,
+            People = request.People, ContactName = request.Name, ContactPhone = request.Phone, BookedAt = now,
+            Days = [new() { BookingId = desk.Id, StartsAt = starts, EndsAt = ends }],
+        };
+        changed.Bookings.Add(desk.Id);
+        db.Bookings.Add(desk);
+        db.AppBookings.Add(booking);
+        await db.SaveChangesAsync(ct);
+        return new RoomTourAnswer.Booked((await bookings.ShowAsync([booking], ct))[0]);
     }
 
     async Task<MyBooking?> FindSameAsync(VisitorIdentity who, ListedSpace space, DateTimeOffset starts, CancellationToken ct)
@@ -113,7 +119,7 @@ public class RoomTours(
     }
 
     /// <summary>The workspace's customer with this number, however staff typed it, or a new one.</summary>
-    async Task<Customer> CustomerAsync(int workspaceId, RoomTourRequest request, CancellationToken ct)
+    async Task<Customer> CustomerAsync(int workspaceId, RoomTourRequest request, DeskChanges changed, CancellationToken ct)
     {
         var digits = EgyptianMobile.LastDigits(request.Phone);
         var known = await db.Customers.AsNoTracking()
@@ -127,6 +133,7 @@ public class RoomTours(
             Id = $"app-{RandomId.New()}", WorkspaceId = workspaceId, UpdatedAt = now, CreatedAt = now,
             Name = request.Name, Phone = request.Phone, Source = Source,
         };
+        changed.Customers.Add(added.Id);
         db.Customers.Add(added);
         return added;
     }
