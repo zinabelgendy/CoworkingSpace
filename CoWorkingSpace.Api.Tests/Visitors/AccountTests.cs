@@ -108,13 +108,15 @@ public class AccountTests(VisitorServer server) : IClassFixture<VisitorServer>
     }
 
     [Fact]
-    public async Task What_a_guest_booked_and_saved_comes_along_when_they_sign_in()
+    public async Task What_they_booked_and_saved_comes_along_when_they_sign_in()
     {
         var (first, second) = (await server.PlaceAsync(), await server.PlaceAsync());
-        var number = VisitorServer.NewNumber();
-        var guest = await server.PhoneAsync();
-        var id = (await guest.TourAsync(first.Office, At(14), number)).GetProperty("booking").Text("id");
-        // On another phone with the same number (rule 14.6).
+        var guest = await server.SignedInAsync();
+        var number = guest.Number!;
+        var id = (await guest.TourAsync(first.Office, At(14))).GetProperty("booking").Text("id");
+        await guest.DeleteAsync("me"); // The visit stays on this phone, without an account.
+        // On another phone with the same number.
+        server.Clock.Advance(TimeSpan.FromSeconds(31));
         var phone = await server.PhoneAsync();
         await phone.PutAsync($"saved/{first.Id}");
         await phone.PutAsync($"saved/{second.Id}");
@@ -147,11 +149,9 @@ public class AccountTests(VisitorServer server) : IClassFixture<VisitorServer>
     public async Task Someone_else_signing_in_on_the_same_phone_does_not_see_the_first_ones_bookings()
     {
         var place = await server.PlaceAsync();
-        var (mona, ali) = (VisitorServer.NewNumber(), VisitorServer.NewNumber());
-        var phone = await server.PhoneAsync();
-        await phone.TourAsync(place.Office, At(14), mona); // as a guest
-        await SendCodeAsync(phone, mona);
-        await EnterAsync(phone, mona);
+        var ali = VisitorServer.NewNumber();
+        var phone = await server.SignedInAsync();
+        await phone.TourAsync(place.Office, At(14));
         Assert.Equal(1, (await phone.GetAsync("bookings")).GetArrayLength());
         await SendCodeAsync(phone, ali);
         await EnterAsync(phone, ali);
@@ -181,6 +181,19 @@ public class AccountTests(VisitorServer server) : IClassFixture<VisitorServer>
         Assert.Equal(0, await server.DbAsync(db => db.SavedWorkspaces.CountAsync(s => s.WorkspaceId == place.WorkspaceId)));
         // The old one has no name or number any more.
         Assert.Equal("", await server.DbAsync(db => db.AppBookings.Where(b => b.PublicId == cancelled).Select(b => b.ContactPhone + b.ContactName).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task A_guest_who_deletes_their_details_keeps_no_saved_places()
+    {
+        var place = await server.PlaceAsync();
+        var (guest, other) = (await server.PhoneAsync(), await server.PhoneAsync());
+        await guest.PutAsync($"saved/{place.Id}");
+        await other.PutAsync($"saved/{place.Id}");
+
+        await guest.DeleteAsync("me");
+        Assert.Equal(0, (await guest.GetAsync("saved")).GetArrayLength());
+        Assert.Equal(1, (await other.GetAsync("saved")).GetArrayLength());
     }
 
     [Fact]

@@ -17,6 +17,9 @@ public abstract record HoldAnswer
 
     /// <summary>Someone else has it. <paramref name="Closest"/> is the nearest time that is still free.</summary>
     public sealed record Taken(TimeRange? Closest) : HoldAnswer;
+
+    /// <summary>The 10 minutes are over. Nobody else took it, so it can be held again (rule 9.6).</summary>
+    public sealed record Ended : HoldAnswer;
 }
 
 /// <summary>
@@ -65,13 +68,13 @@ public class Holds(AppDbContext db, ListedPlaces places, PlaceFinder finder, Tim
     }
 
     /// <summary>
-    /// Whether the place is still theirs, asked right before paying. Null
-    /// when the hold ended.
+    /// Whether the place is still theirs, asked right before paying and when
+    /// the time is over. Null when they let go of it, or hold something else.
     /// </summary>
     public async Task<HoldAnswer?> CheckAsync(VisitorIdentity who, Guid id, CancellationToken ct)
     {
         var hold = await db.Holds.AsNoTracking().Include(h => h.Times)
-            .FirstOrDefaultAsync(h => h.Id == id && h.SessionId == who.SessionId && h.ExpiresAt > time.GetUtcNow(), ct);
+            .FirstOrDefaultAsync(h => h.Id == id && h.SessionId == who.SessionId, ct);
         if (hold is null) return null;
         var spaceId = await db.SpaceListings.Where(s => s.Id == hold.SpaceListingId).Select(s => s.PublicId).FirstAsync(ct);
         if (await places.FindSpaceNowAsync(spaceId, ct) is not var (place, space)) return null;
@@ -84,7 +87,7 @@ public class Holds(AppDbContext db, ListedPlaces places, PlaceFinder finder, Tim
         foreach (var visit in visits)
             if (!calendar.IsFree(place, space, visit, hold.People))
                 return new HoldAnswer.Taken(calendar.ClosestFree(place, space, visit, hold.People));
-        return Show(hold, space);
+        return hold.ExpiresAt > time.GetUtcNow() ? Show(hold, space) : new HoldAnswer.Ended();
     }
 
     /// <summary>Lets go of it, so others can have it (rule 9.14).</summary>

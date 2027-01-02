@@ -39,7 +39,9 @@ public sealed record ChangeDto(
 
 // Answers
 
-/// <param name="Answer">"held", or "taken" with the closest time that is still free.</param>
+/// <param name="Answer">
+/// "held", "taken" with the closest time that is still free, or "ended": the time is over and nobody else took it.
+/// </param>
 /// <param name="SecondsLeft">Counted by the server: the clock of a phone can be wrong.</param>
 public sealed record HoldDto(
     string Answer, Guid? Id = null, string? SpaceId = null, IReadOnlyList<VisitDto>? Visits = null, int? People = null,
@@ -54,6 +56,7 @@ public sealed record HoldDto(
                 .Select(visit => new VisitDto(CairoTime.FromInstant(visit.StartsAt), CairoTime.FromInstant(visit.EndsAt)))],
             hold.People, hold.Price, CairoTime.FromInstant(hold.ExpiresAt), SecondsTo(hold.ExpiresAt, now), refundUntil),
         HoldAnswer.Taken(var closest) => new("taken", Closest: VisitDto.Of(closest)),
+        HoldAnswer.Ended => new("ended"),
         _ => throw new InvalidOperationException($"Unknown answer {answer}."),
     };
 
@@ -86,7 +89,9 @@ public sealed record BookingDto(
     }
 }
 
-/// <param name="Answer">"booked", "taken" with the closest free time, or "tooMany".</param>
+/// <param name="Answer">
+/// "booked", "taken" with the closest free time, "tooMany", or "notConfirmed": enter the code for this number first.
+/// </param>
 public sealed record RoomTourDto(string Answer, BookingDto? Booking = null, VisitDto? Closest = null)
 {
     public static RoomTourDto Of(RoomTourAnswer answer) => answer switch
@@ -94,6 +99,7 @@ public sealed record RoomTourDto(string Answer, BookingDto? Booking = null, Visi
         RoomTourAnswer.Booked(var booking) => new("booked", BookingDto.Of(booking)),
         RoomTourAnswer.Taken(var closest) => new("taken", Closest: VisitDto.Of(closest)),
         RoomTourAnswer.TooMany => new("tooMany"),
+        RoomTourAnswer.NotConfirmed => new("notConfirmed"),
         _ => throw new InvalidOperationException($"Unknown answer {answer}."),
     };
 }

@@ -63,8 +63,12 @@ public class HoldTests(VisitorServer server) : IClassFixture<VisitorServer>
         Assert.Equal("held", (await mona.GetAsync($"holds/{id}")).Text("answer"));
 
         server.Clock.Advance(TimeSpan.FromMinutes(10));
-        Assert.Equal(HttpStatusCode.NotFound, await mona.StatusAsync(HttpMethod.Get, $"holds/{id}"));
+        Assert.Equal("ended", (await mona.GetAsync($"holds/{id}")).Text("answer"));
         Assert.Equal("held", (await ali.HoldAsync(place.Room, At(14.5), 1)).Text("answer"));
+        // Now someone else has it.
+        Assert.Equal("taken", (await mona.GetAsync($"holds/{id}")).Text("answer"));
+        await mona.DeleteAsync($"holds/{id}");
+        Assert.Equal(HttpStatusCode.NotFound, await mona.StatusAsync(HttpMethod.Get, $"holds/{id}"));
     }
 
     [Fact]

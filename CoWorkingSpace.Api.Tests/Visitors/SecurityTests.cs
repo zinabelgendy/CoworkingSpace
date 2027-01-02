@@ -104,10 +104,10 @@ public partial class SecurityTests(VisitorServer server) : IClassFixture<Visitor
     public async Task Deleting_a_workspace_takes_its_listing_and_leaves_the_visitors_booking()
     {
         var place = await server.PlaceAsync();
-        var phone = await server.PhoneAsync();
+        var phone = await server.SignedInAsync();
         await phone.PutAsync($"saved/{place.Id}");
         await phone.HoldAsync(place.Room, server.Today.AddDays(1).Midnight().AddHours(14), 2);
-        await phone.TourAsync(place.Office, server.Today.AddDays(1).Midnight().AddHours(14), VisitorServer.NewNumber());
+        await phone.TourAsync(place.Office, server.Today.AddDays(1).Midnight().AddHours(14));
         await server.DbAsync(async db =>
         {
             await using var transaction = await db.Database.BeginTransactionAsync();

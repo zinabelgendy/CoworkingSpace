@@ -124,7 +124,7 @@ public class LoginCodes(
         if (sent >= options.CodesPerDay)
         {
             logger.LogError("No more sign-in codes today: {Sent} were sent (Visitors:CodesPerDay).", sent);
-            throw NotNow("Too many people are signing in today. You can still book without an account.");
+            throw NotNow("Too many people asked for a code today. Try again tomorrow.");
         }
         if (sent == options.CodesPerDay / 2)
             logger.LogWarning("Half of today's sign-in codes are sent: {Sent} of {Most}.", sent, options.CodesPerDay);

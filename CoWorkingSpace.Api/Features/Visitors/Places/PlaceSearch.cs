@@ -145,7 +145,23 @@ public sealed class PlaceSearch(IReadOnlyList<ListedPlace> places, SpaceCalendar
         var slot = hours.Start + VisitorRules.Slot * Math.Floor((now - hours.Start) / VisitorRules.Slot);
         if (table.FreeSeats(new(slot, slot + VisitorRules.ShortestVisit)) is { } seats)
             return new LiveStatus.Available(space.Kind.IsRoom() ? null : seats, IsNow: true);
-        return table.FirstFreeStart() is { } next ? new LiveStatus.FreeAt(next) : new LiveStatus.BookedAllDay();
+        if (table.FirstFreeStart() is { } next) return new LiveStatus.FreeAt(next);
+        return table.Starts().Any() ? new LiveStatus.BookedAllDay() : StatusTooLate(place, space, people);
+    }
+
+    /// <summary>
+    /// Too close to closing for even the shortest visit. That isn't booked:
+    /// say when it is free next.
+    /// </summary>
+    LiveStatus StatusTooLate(ListedPlace place, ListedSpace space, int people)
+    {
+        // The calendar knows what is taken until tomorrow.
+        var opening = place.Hours.NextOpening(calendar.Now);
+        if (opening is not { } opens || opens.Day() > calendar.Now.Day().AddDays(1))
+            return new LiveStatus.OpensAt(opening);
+        return calendar.On(place, space, opens.Day(), people)?.FirstFreeStart() is { } next
+            ? new LiveStatus.FreeAt(next)
+            : new LiveStatus.BookedAllDay();
     }
 
     LiveStatus StatusThen(ListedPlace place, ListedSpace space, When.OnDays when, int people)

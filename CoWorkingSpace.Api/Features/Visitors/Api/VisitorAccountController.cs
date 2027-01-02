@@ -34,7 +34,8 @@ public sealed record CodeAnswerDto(string Answer, MeDto? Me = null, DateTime? Un
 
 /// <summary>
 /// Signing in with a mobile number and a code, and what is kept about them.
-/// Everything else in the app works without it (rule 14.1).
+/// Looking around works without it. Booking needs it, so that a workspace can
+/// call the number (this replaces rule 14.1).
 /// </summary>
 public class VisitorAccountController(
     VisitorSessions sessions, LoginCodes codes, VisitorAccounts accounts, SavedPlaces saved, ListedPlaces places,

@@ -14,9 +14,17 @@ public class VisitorAccounts(AppDbContext db, VisitorSessions sessions, LoginCod
         : db.Visitors.AsNoTracking().FirstOrDefaultAsync(v => v.Id == who.VisitorId, ct);
 
     /// <summary>
-    /// Signs in with a code. What they booked and saved as a guest comes
-    /// along: with the same number on any phone (rule 14.6), and whatever
-    /// they saved on this one. The visitor is null when the code isn't right.
+    /// Whether the code sent to this number was entered on this phone, so a
+    /// workspace that calls it reaches them. Nothing is booked without it.
+    /// </summary>
+    public async Task<bool> HasConfirmedAsync(VisitorIdentity who, string phone, CancellationToken ct) =>
+        who.VisitorId is not null && await db.Visitors.AnyAsync(v => v.Id == who.VisitorId && v.Phone == phone, ct);
+
+    /// <summary>
+    /// Signs in with a code, which also confirms the number. What they saved
+    /// on this phone comes along, and so do visits still to come that an
+    /// account with this number left behind when it was deleted. The visitor
+    /// is null when the code isn't right.
     /// </summary>
     public async Task<(CodeCheck Check, Visitor? Visitor)> SignInAsync(
         VisitorIdentity who, string phone, string code, CancellationToken ct)
@@ -94,7 +102,12 @@ public class VisitorAccounts(AppDbContext db, VisitorSessions sessions, LoginCod
     /// </summary>
     public async Task DeleteAsync(VisitorIdentity who, CancellationToken ct)
     {
-        if (await FindAsync(who, ct) is not { } visitor) return;
+        if (await FindAsync(who, ct) is not { } visitor)
+        {
+            // A guest has no account: only the places saved on this phone.
+            await db.SavedWorkspaces.Where(s => s.SessionId == who.SessionId).ExecuteDeleteAsync(ct);
+            return;
+        }
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
             var now = time.GetUtcNow();

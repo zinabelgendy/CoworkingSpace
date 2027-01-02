@@ -116,9 +116,11 @@ public class VisitorServer : WebApplicationFactory<Program>, IAsyncLifetime
         return new(http);
     }
 
-    public async Task<Phone> SignedInAsync(string number, string? name = "Mona Ali")
+    /// <summary>A phone that confirmed its number, a new one if the test doesn't care which: it can book.</summary>
+    public async Task<Phone> SignedInAsync(string? number = null, string? name = "Mona Ali")
     {
-        var phone = await PhoneAsync();
+        number ??= NewNumber();
+        var phone = await PhoneAsync() with { Number = number };
         await phone.PostAsync("codes", new { phone = number });
         var answer = await phone.PostAsync("codes/check", new { phone = number, code = Code });
         Assert.Equal("right", answer.Text("answer"));
@@ -237,8 +239,8 @@ public sealed record Place(
     public async Task<JsonElement> BookingAsync(string id) => await Desk.GetFromJsonAsync<JsonElement>($"api/bookings/{id}");
 }
 
-/// <summary>A phone with the visitor app.</summary>
-public sealed record Phone(HttpClient Http)
+/// <summary>A phone with the visitor app. <paramref name="Number"/> is the one it confirmed.</summary>
+public sealed record Phone(HttpClient Http, string? Number = null)
 {
     public async Task<HttpResponseMessage> AskAsync(HttpMethod method, string path, object? body = null)
     {
@@ -267,8 +269,8 @@ public sealed record Phone(HttpClient Http)
     public Task<JsonElement> HoldAsync(string space, DateTime start, double hours, int people = 1) =>
         PostAsync("holds", new { spaceId = space, people, visits = new[] { new { start, end = start.AddHours(hours) } } });
 
-    public Task<JsonElement> TourAsync(string space, DateTime start, string number, string name = "Mona Ali", int people = 1) =>
-        PostAsync("room-tours", new { spaceId = space, start, name, phone = number, people });
+    public Task<JsonElement> TourAsync(string space, DateTime start, string? number = null, string name = "Mona Ali", int people = 1) =>
+        PostAsync("room-tours", new { spaceId = space, start, name, phone = number ?? Number, people });
 }
 
 public static class Json

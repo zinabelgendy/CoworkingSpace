@@ -20,8 +20,8 @@ public class Visitor
 }
 
 /// <summary>
-/// A phone with the visitor app. It is a guest's until they enter a code;
-/// booking works without one (rule 14.1).
+/// A phone with the visitor app. It is a guest's until they enter a code,
+/// which is asked at the first booking.
 /// </summary>
 public class VisitorSession
 {

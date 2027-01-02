@@ -24,7 +24,7 @@ public class VisitorBookingsController(
         return Show(await holds.HoldAsync(Who, new(request.SpaceId, visits, request.People), ct));
     }
 
-    /// <summary>Whether the place is still theirs. 404 once the hold ended.</summary>
+    /// <summary>Whether the place is still theirs. 404 once they let go of it.</summary>
     [HttpGet("holds/{id:guid}")]
     public async Task<ActionResult<HoldDto>> CheckHold(Guid id, CancellationToken ct) => Show(await holds.CheckAsync(Who, id, ct));
 

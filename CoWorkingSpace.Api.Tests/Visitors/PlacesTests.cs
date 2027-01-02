@@ -75,6 +75,24 @@ public class PlacesTests(VisitorServer server) : IClassFixture<VisitorServer>
     }
 
     [Fact]
+    public async Task Just_before_closing_it_says_when_it_is_free_next_and_not_that_it_is_booked()
+    {
+        // It is 10:10, and a visit is an hour or more.
+        var place = await server.PlaceAsync("\"hoursMode\":\"sameEveryDay\",\"opensAt\":\"09:00\",\"closesAt\":\"10:30\"");
+        var phone = await server.PhoneAsync();
+        async Task<DateTime> FreeAtAsync()
+        {
+            var status = (await phone.GetAsync($"workspaces/{place.Id}/status?when=now")).GetProperty(place.Room);
+            Assert.Equal("freeAt", status.Text("type"));
+            return status.GetProperty("time").GetDateTime();
+        }
+        var tomorrow = server.Now.Date.AddDays(1);
+        Assert.Equal(tomorrow.AddHours(9), await FreeAtAsync());
+        await place.BookAsync("b1", "rooms", "Room A", tomorrow.AddHours(9), tomorrow.AddHours(9.5));
+        Assert.Equal(tomorrow.AddHours(9.5), await FreeAtAsync());
+    }
+
+    [Fact]
     public async Task Bookings_at_the_front_desk_take_the_space_and_cancelled_ones_do_not()
     {
         var place = await server.PlaceAsync();

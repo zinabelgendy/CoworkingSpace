@@ -19,6 +19,9 @@ public abstract record RoomTourAnswer
 
     /// <summary>They have <see cref="VisitorRules.RoomToursAhead"/> free visits to come already.</summary>
     public sealed record TooMany : RoomTourAnswer;
+
+    /// <summary>The workspace may need to call them, and nobody knows yet if this number is theirs.</summary>
+    public sealed record NotConfirmed : RoomTourAnswer;
 }
 
 /// <summary>
@@ -27,7 +30,7 @@ public abstract record RoomTourAnswer
 /// and check them in like any other.
 /// </summary>
 public class RoomTours(
-    AppDbContext db, ListedPlaces places, PlaceFinder finder, MyBookings bookings, TimeProvider time)
+    AppDbContext db, ListedPlaces places, PlaceFinder finder, MyBookings bookings, VisitorAccounts accounts, TimeProvider time)
 {
     const string Source = "Flatseat app";
     const string Note = "Free visit to see the room, booked in the Flatseat app.\nزيارة مجانية لمشاهدة الغرفة، محجوزة من تطبيق Flatseat.";
@@ -49,6 +52,7 @@ public class RoomTours(
     {
         if (await places.FindSpaceNowAsync(request.SpaceId, ct) is not var (place, space)) return null;
         Check(space, request.Start, request.People, time.Now());
+        if (!await accounts.HasConfirmedAsync(who, request.Phone, ct)) return new RoomTourAnswer.NotConfirmed();
 
         return await db.LockedAsync<RoomTourAnswer>(
             [DbLocks.Session(who.SessionId), DbLocks.Space(space.ListingId)], async () =>
